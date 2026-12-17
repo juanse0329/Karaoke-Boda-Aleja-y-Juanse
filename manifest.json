@@ -1,0 +1,8 @@
+{
+  "name": "Karaoke Aleja y Juanse",
+  "short_name": "Karaoke",
+  "display": "standalone",
+  "background_color": "#F7F7F2",
+  "theme_color": "#7B8265",
+  "start_url": "./index.html"
+}

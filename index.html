@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Aleja y Juanse — Karaoke</title>
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#F7F7F2">
+  <link rel="manifest" href="manifest.json">
+
+  <link rel="preload" href="Font/RhymeTH.otf" as="font" type="font/otf" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <!-- Respaldo NoSleep.js para evitar que Android atenúe o bloquee la pantalla -->
+  <script src="https://unpkg.com/nosleep.js@0.12.0/dist/NoSleep.min.js"></script>
+</head>
+<body>
+
+  <div class="ambient-bg">
+    <div class="wave wave-1"></div>
+    <div class="wave wave-2"></div>
+    <div class="particles" id="particlesContainer"></div>
+  </div>
+  <img src="Footage/rama-arriba.png" alt="" class="watercolor-top-right" onerror="this.style.display='none'">
+  <img src="Footage/rama-abajo.png" alt="" class="watercolor-bottom-left" onerror="this.style.display='none'">
+
+  <!-- ================= VISTA 1: PC / TV ================= -->
+  <section id="view-tv" class="hidden">
+    <div id="tv-player-container">
+      <div id="tv-player"></div>
+      <div id="tv-watermark" class="hidden">A &amp; J</div>
+
+      <!-- Pantalla de espera TV -->
+      <div id="tv-idle" class="tv-overlay-screen">
+        <div id="tv-particles" class="tv-particles" aria-hidden="true"></div>
+        <p class="subtitle-top tv-sub">Aleja y Juanse • Nuestra Boda</p>
+        <h1 class="karaoke-hero-tv">Karaoke</h1>
+        <p class="tv-invite-text">¡Anímate a cantar! Acércate a la tablet para buscar y elegir tu canción favorita.</p>
+        <div class="tv-chibi-pair">
+          <img src="Ilustraciones/Aleja Cantando.png" alt="Aleja cantando" class="chibi-float">
+          <img src="Ilustraciones/Juanse Tapando los oidos.png" alt="Juanse tapándose los oídos" class="chibi-float delay">
+        </div>
+        <div class="tv-idle-actions">
+          <button id="btn-start-audio" type="button" class="btn-primary btn-lg">▶ Activar Pantalla y Audio</button>
+          <button id="btn-tv-fullscreen" type="button" class="btn-outline fs-btn">⛶ Pantalla completa</button>
+        </div>
+      </div>
+
+      <!-- Pantalla de felicitaciones -->
+      <div id="tv-congrats" class="tv-overlay-screen hidden">
+        <h2 class="tv-title">¡Lo hiciste increíble!</h2>
+        <p class="tv-invite-text" id="tv-congrats-name">¡Un fuerte aplauso!</p>
+        <div class="tv-chibi-pair">
+          <img src="Ilustraciones/Aleja Felicitaciones.png" alt="Felicitaciones" class="chibi-bounce">
+          <img src="Ilustraciones/Juanse Aplaudiendo.png" alt="Juanse aplaudiendo" class="chibi-bounce delay">
+        </div>
+      </div>
+
+      <!-- Pantalla de llamado al siguiente cantante -->
+      <div id="tv-next-up" class="tv-overlay-screen hidden">
+        <p class="subtitle-top tv-sub">¡Prepárate!</p>
+        <h2 class="tv-title" id="tv-next-singer">Siguiente cantante</h2>
+        <p class="tv-next-song" id="tv-next-song-title"></p>
+        <div class="tv-chibi-pair">
+          <img src="Ilustraciones/Juanse Tu turno.png" alt="Tu turno" class="chibi-float">
+          <img src="Ilustraciones/Aleja Microfono.png" alt="Aleja con micrófono" class="chibi-float delay">
+        </div>
+      </div>
+    </div>
+
+    <aside id="tv-sidebar">
+      <div>
+        <p class="sidebar-label">Cantando ahora</p>
+        <div id="tv-now-playing" class="sidebar-now">Esperando canción...</div>
+      </div>
+
+      <div class="tv-queue-list">
+        <p class="sidebar-label">Próximas en la fila</p>
+        <div id="tv-queue"></div>
+      </div>
+
+      <div class="tv-sidebar-footer">
+        <p>¡Elige tu canción<br>en la tablet!</p>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ================= VISTA 2: TABLET / INVITADOS ================= -->
+  <section id="view-guest" class="hidden">
+    <!-- Pantalla principal Tablet -->
+    <div id="tablet-idle" class="tablet-idle-screen">
+      <p class="subtitle-top idle-sub">Aleja y Juanse • Nuestra Boda</p>
+      <h1 class="karaoke-hero-tablet">Karaoke</h1>
+      <p class="tablet-idle-cta">¡Toma el micrófono!<br>Elige tu canción favorita para cantar</p>
+      <div class="tablet-chibi-pair">
+        <img src="Ilustraciones/Aleja Microfono.png" alt="Aleja con micrófono" class="tablet-idle-chibi chibi-float">
+        <img src="Ilustraciones/Juanse Tecnico.png" alt="Juanse listo para tu canción" class="tablet-idle-chibi chibi-float delay">
+      </div>
+      <div class="tablet-idle-actions">
+        <button type="button" id="btn-tablet-go-search" class="btn-primary btn-lg">🔍 Buscar canción</button>
+        <button type="button" id="btn-tablet-fullscreen" class="btn-outline fs-btn">⛶ Pantalla completa</button>
+      </div>
+    </div>
+
+    <!-- Pantalla de búsqueda Tablet (chibis pensando a media altura, ligeramente centrados) -->
+    <div id="tablet-active" class="hidden">
+      <img src="Ilustraciones/Aleja Pensando.png" alt="Aleja pensando" class="side-chibi-thinking side-chibi-left chibi-float" aria-hidden="true">
+      <img src="Ilustraciones/Juanse Pensando.png" alt="Juanse pensando" class="side-chibi-thinking side-chibi-right chibi-float delay" aria-hidden="true">
+
+      <div class="container guest-large-ui">
+        <header class="guest-header">
+          <img src="Ilustraciones/Aleja Microfono.png" alt="" class="header-chibi">
+          <div style="flex:1;">
+            <h1 class="title-script">Karaoke</h1>
+            <p class="header-sub">Busca tu canción y anótate en la fila</p>
+          </div>
+          <button type="button" id="btn-tablet-back-home" class="btn-outline btn-lg-guest">← Inicio</button>
+        </header>
+
+        <div id="tablet-ready-banner" class="tablet-start-bar">
+          <p id="tablet-ready-text" class="tablet-start-text">¿Listos para cantar? Inicia la canción en la TV</p>
+          <button type="button" class="btn-primary btn-lg-guest" onclick="tabletStartCurrentSong()">▶️ Iniciar canción en TV</button>
+        </div>
+
+        <div class="tabs">
+          <button type="button" class="tab-btn active" id="tab-search-btn" onclick="switchGuestTab('search')">Buscar canción</button>
+          <button type="button" class="tab-btn" id="tab-queue-btn" onclick="switchGuestTab('queue')">Ver lista (<span id="guest-queue-count">0</span>)</button>
+        </div>
+
+        <div id="guest-tab-search">
+          <div id="guest-search-panel" class="card">
+            <div class="search-bar">
+              <input type="text" id="search-input" placeholder="Artista o canción (ej. Juanes, Luis Miguel...)">
+              <button type="button" id="btn-search" class="btn-primary btn-lg-guest">Buscar</button>
+            </div>
+            <div id="search-hint" class="thinking-box">
+              <p>Escribe el nombre de la canción para ver las versiones disponibles</p>
+            </div>
+            <div id="search-results"></div>
+          </div>
+
+          <div id="confirm-card" class="card hidden">
+            <p class="card-label">¿Es esta la canción que quieres cantar?</p>
+            <div class="selected-preview">
+              <img id="confirm-thumb" src="" alt="">
+              <div>
+                <div id="confirm-title" class="result-title"></div>
+                <button type="button" class="btn-link" onclick="cancelSelection()">← Cambiar o corregir canción</button>
+              </div>
+            </div>
+            <div class="form-group" style="margin-top:16px;">
+              <label for="guest-name">¿Quién canta? (Te llamaremos en pantalla)</label>
+              <input type="text" id="guest-name" placeholder="Tu nombre o grupo (ej. Camila y amigos)">
+            </div>
+            <button type="button" id="btn-confirm-song" class="btn-primary btn-block btn-lg-guest" onclick="confirmSong()">Confirmar y agregarme a la fila</button>
+          </div>
+
+          <div id="added-card" class="card hidden text-center">
+            <h3 class="title-script" style="font-size:3rem;">¡Canción asignada!</h3>
+            <p id="added-summary" class="guest-text-large" style="margin:12px 0 20px;"></p>
+            <button type="button" class="btn-primary btn-lg-guest" onclick="resetGuestSearch()">Pedir otra canción</button>
+          </div>
+        </div>
+
+        <div id="guest-tab-queue" class="hidden">
+          <div class="card">
+            <h3 class="card-label">Lista de reproducción</h3>
+            <div id="guest-queue-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= VISTA 3: ADMINISTRADOR (CELULAR) ================= -->
+  <section id="view-admin" class="container hidden">
+    <header class="guest-header">
+      <img src="Ilustraciones/Juanse Tecnico.png" alt="" class="header-chibi">
+      <div>
+        <h1 class="title-script">Panel Admin</h1>
+        <p class="header-sub">Control remoto de la boda</p>
+      </div>
+    </header>
+
+    <div class="card">
+      <p class="card-label">Reproduciendo ahora</p>
+      <div id="admin-now-playing" class="admin-now-box">Ninguna canción activa</div>
+
+      <!-- Barra de progreso del video en curso -->
+      <div class="progress-wrapper">
+        <div class="progress-times">
+          <span id="admin-progress-current">0:00</span>
+          <span id="admin-progress-duration">0:00</span>
+        </div>
+        <input type="range" id="admin-progress-slider" min="0" max="100" value="0" step="1" oninput="seekVideo(this.value)">
+      </div>
+
+      <label style="display:flex; align-items:center; gap:8px; margin:12px 0; cursor:pointer; font-size:0.9rem;">
+        <input type="checkbox" id="admin-autostart-toggle">
+        Iniciar videos automáticamente (si está desmarcado, espera a que le des Play)
+      </label>
+
+      <div class="admin-controls admin-controls-stop-next">
+        <button type="button" class="btn-primary" onclick="sendCommand('play')">▶ Play</button>
+        <button type="button" class="btn-secondary" onclick="sendCommand('pause')">⏸ Pausa</button>
+        <button type="button" class="btn-danger" onclick="stopAndGoToNextTurn()">⏹ Detener y turno</button>
+      </div>
+
+      <div class="admin-controls">
+        <button type="button" class="btn-outline" onclick="sendCommand('rewind')">⏪ -10s</button>
+        <button type="button" class="btn-outline" onclick="playPrevious()">⏮ Anterior</button>
+        <button type="button" class="btn-outline" onclick="sendCommand('forward')">⏩ +10s</button>
+        <button type="button" class="btn-primary" style="grid-column: span 3;" onclick="playNext()">⏭ Siguiente</button>
+      </div>
+
+      <div class="volume-row">
+        <button type="button" class="btn-outline" id="btn-mute" onclick="toggleMute()">🔊</button>
+        <input type="range" id="admin-volume" min="0" max="100" value="100" oninput="setVolume(this.value)">
+        <span id="admin-volume-val">100%</span>
+      </div>
+
+      <button type="button" class="btn-danger btn-block" style="margin-top:12px;" onclick="cancelCurrentAndIdle()">
+        ⏹ Cancelar canción e ir a pantalla de espera
+      </button>
+    </div>
+
+    <div class="card">
+      <p class="card-label">Agregar canción manual (Link de YouTube)</p>
+      <input type="text" id="admin-add-singer" placeholder="Nombre de quien canta" style="margin-bottom:8px;">
+      <input type="text" id="admin-add-title" placeholder="Título de la canción" style="margin-bottom:8px;">
+      <input type="text" id="admin-add-url" placeholder="Pega el link de YouTube" style="margin-bottom:10px;">
+      <button type="button" class="btn-primary btn-block" onclick="adminAddByUrl()">+ Agregar a la cola</button>
+    </div>
+
+    <div class="card">
+      <p class="card-label">Cola de canciones (cambiar orden o quitar)</p>
+      <div id="admin-queue"></div>
+    </div>
+
+    <div class="card">
+      <p class="card-label">Personas inscritas</p>
+      <div id="admin-singers"></div>
+    </div>
+  </section>
+
+  <!-- ================= VISTA 4: TELEPROMPTER ================= -->
+  <section id="view-teleprompter" class="hidden">
+    <div id="tp-player-container">
+      <div id="tp-player"></div>
+      <div id="tp-watermark" class="hidden">A &amp; J</div>
+
+      <div id="tp-idle" class="tv-overlay-screen">
+        <p class="subtitle-top tv-sub">Aleja y Juanse • Nuestra Boda</p>
+        <h1 class="karaoke-hero-tv">Teleprompter</h1>
+        <p class="tv-invite-text">Esperando que inicie la canción en el TV principal...</p>
+        <div class="tv-idle-actions">
+          <button id="btn-tp-start-audio" type="button" class="btn-primary btn-lg">▶ Activar Pantalla y Audio</button>
+          <button id="btn-tp-fullscreen" type="button" class="btn-outline fs-btn">⛶ Pantalla completa</button>
+        </div>
+      </div>
+
+      <div id="tp-congrats" class="tv-overlay-screen hidden">
+        <h2 class="tv-title">¡Lo hiciste increíble!</h2>
+        <p class="tv-invite-text">¡Un fuerte aplauso!</p>
+      </div>
+
+      <div id="tp-next-up" class="tv-overlay-screen hidden">
+        <p class="subtitle-top tv-sub">¡Prepárate!</p>
+        <h2 class="tv-title" id="tp-next-singer">Siguiente cantante</h2>
+        <p class="tv-next-song" id="tp-next-song-title"></p>
+      </div>
+    </div>
+
+    <aside id="tv-sidebar">
+      <div>
+        <p class="sidebar-label">Cantando ahora</p>
+        <div id="tp-now-playing" class="sidebar-now">Esperando canción...</div>
+      </div>
+
+      <div class="tv-queue-list">
+        <p class="sidebar-label">Próximas en la fila</p>
+        <div id="tp-queue"></div>
+      </div>
+
+      <div class="tv-sidebar-footer">
+        <p>Teleprompter<br>en vivo</p>
+      </div>
+    </aside>
+  </section>
+
+  <div class="mode-switcher">
+    <a href="?" data-mode-switch="guest">Tablet</a> |
+    <a href="?modo=tv" data-mode-switch="tv">TV</a> |
+    <a href="?modo=teleprompter" data-mode-switch="teleprompter">Teleprompter</a> |
+    <a href="#" id="link-admin-protected" data-mode-switch="admin">Admin</a>
+  </div>
+
+  <!-- Modal de contraseña para Admin -->
+  <div id="admin-pin-modal" class="pin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+    <div class="pin-modal-card">
+      <h3 id="pin-modal-title" class="title-script" style="font-size:2.2rem; margin-bottom:6px;">Acceso Admin</h3>
+      <p style="font-size:0.88rem; color:var(--olive-dark); margin-bottom:14px;">Ingresa la contraseña para continuar</p>
+      <input type="password" id="admin-pin-input" placeholder="Contraseña" autocomplete="off" style="width:100%; padding:12px 14px; border:1.5px solid rgba(107,116,86,0.4); border-radius:12px; font-size:1rem; text-align:center; margin-bottom:10px;">
+      <p id="admin-pin-error" class="hidden" style="color:#b04b4b; font-size:0.82rem; margin-bottom:10px;">Contraseña incorrecta</p>
+      <div style="display:flex; gap:10px; justify-content:center;">
+        <button type="button" id="btn-pin-cancel" class="btn-outline" style="flex:1;">Cancelar</button>
+        <button type="button" id="btn-pin-submit" class="btn-primary" style="flex:1;">Entrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/tv.js"></script>
+  <script src="js/teleprompter.js"></script>
+  <script src="js/tablet.js"></script>
+  <script src="js/admin.js"></script>
+  <script>
+    // Lógica compartida: Pantalla completa (TV y Tablet) + Doble blindaje anti-bloqueo (WakeLock + NoSleep.js) + contraseña Admin
+    (function () {
+      let screenWakeLock = null;
+      let noSleep = null;
+      let keepAwakeRequested = false;
+
+      function getNoSleep() {
+        if (!noSleep && typeof NoSleep !== 'undefined') {
+          try {
+            noSleep = new NoSleep();
+          } catch (e) {}
+        }
+        return noSleep;
+      }
+
+      async function activarWakeLock() {
+        keepAwakeRequested = true;
+
+        if ('wakeLock' in navigator) {
+          try {
+            if (!screenWakeLock) {
+              screenWakeLock = await navigator.wakeLock.request('screen');
+              screenWakeLock.addEventListener('release', () => {
+                screenWakeLock = null;
+              });
+            }
+          } catch (err) {}
+        }
+
+        try {
+          const ns = getNoSleep();
+          if (ns && !ns.isEnabled) {
+            ns.enable();
+          }
+        } catch (err) {}
+      }
+
+      function liberarWakeLock() {
+        keepAwakeRequested = false;
+        if (screenWakeLock) {
+          screenWakeLock.release().catch(() => {});
+          screenWakeLock = null;
+        }
+        try {
+          if (noSleep && noSleep.isEnabled) {
+            noSleep.disable();
+          }
+        } catch (err) {}
+      }
+
+      function isFullscreenActive() {
+        return !!(
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.mozFullScreenElement ||
+          document.msFullscreenElement
+        );
+      }
+
+      function updateFullscreenButtons() {
+        const active = isFullscreenActive();
+        ["btn-tv-fullscreen", "btn-tablet-fullscreen", "btn-tp-fullscreen"].forEach((id) => {
+          const btn = document.getElementById(id);
+          if (btn) btn.classList.toggle("hidden", active);
+        });
+        if (active) {
+          activarWakeLock();
+        } else {
+          liberarWakeLock();
+        }
+      }
+
+      function enterFullscreen() {
+        activarWakeLock();
+
+        const el = document.documentElement;
+        if (!isFullscreenActive()) {
+          if (el.requestFullscreen) {
+            el.requestFullscreen().catch(() => {});
+          } else if (el.webkitRequestFullscreen) {
+            el.webkitRequestFullscreen();
+          } else if (el.msRequestFullscreen) {
+            el.msRequestFullscreen();
+          }
+        }
+      }
+
+      document.getElementById("btn-tv-fullscreen")?.addEventListener("click", enterFullscreen);
+      document.getElementById("btn-tablet-fullscreen")?.addEventListener("click", enterFullscreen);
+      document.getElementById("btn-tp-fullscreen")?.addEventListener("click", enterFullscreen);
+
+      document.addEventListener("click", () => {
+        if (isFullscreenActive() || keepAwakeRequested) {
+          activarWakeLock();
+        }
+      }, { passive: true });
+
+      ["fullscreenchange", "webkitfullscreenchange", "mozfullscreenchange", "MSFullscreenChange"].forEach((evt) => {
+        document.addEventListener(evt, updateFullscreenButtons);
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && (isFullscreenActive() || keepAwakeRequested)) {
+          activarWakeLock();
+        }
+      });
+
+      updateFullscreenButtons();
+
+      const ADMIN_PASS = "AlejaJuanse2027";
+      const AUTH_KEY = "karaoke_admin_ok";
+
+      const params = new URLSearchParams(window.location.search);
+      const isAdminUrl = params.get("modo") === "admin";
+      const modal = document.getElementById("admin-pin-modal");
+      const input = document.getElementById("admin-pin-input");
+      const errorEl = document.getElementById("admin-pin-error");
+      const btnSubmit = document.getElementById("btn-pin-submit");
+      const btnCancel = document.getElementById("btn-pin-cancel");
+      const linkAdmin = document.getElementById("link-admin-protected");
+      const viewAdmin = document.getElementById("view-admin");
+
+      function openPinModal(redirectOnCancel) {
+        if (errorEl) errorEl.classList.add("hidden");
+        if (input) input.value = "";
+        modal?.classList.remove("hidden");
+        setTimeout(() => input?.focus(), 60);
+        modal.dataset.redirect = redirectOnCancel ? "1" : "0";
+      }
+
+      document.querySelectorAll('.mode-switcher a[data-mode-switch]').forEach((anchor) => {
+        const targetMode = anchor.getAttribute("data-mode-switch");
+        if (targetMode === "admin") return;
+        anchor.addEventListener("click", (e) => {
+          e.preventDefault();
+          if (typeof window.setAppModeView === "function") {
+            window.setAppModeView(targetMode, true);
+          }
+          if (isFullscreenActive()) {
+            activarWakeLock();
+          }
+        });
+      });
+
+      function closePinModal() {
+        modal?.classList.add("hidden");
+        if (modal?.dataset.redirect === "1" && sessionStorage.getItem(AUTH_KEY) !== "1") {
+          if (typeof window.setAppModeView === "function") {
+            window.setAppModeView("guest", true);
+          }
+        }
+      }
+
+      function checkPin() {
+        const val = (input?.value || "").trim();
+        if (val === ADMIN_PASS) {
+          sessionStorage.setItem(AUTH_KEY, "1");
+          modal?.classList.add("hidden");
+          if (typeof window.setAppModeView === "function") {
+            window.setAppModeView("admin", true);
+          } else {
+            viewAdmin?.classList.remove("hidden");
+          }
+        } else {
+          errorEl?.classList.remove("hidden");
+          input?.select();
+        }
+      }
+
+      if (isAdminUrl && sessionStorage.getItem(AUTH_KEY) !== "1") {
+        viewAdmin?.classList.add("hidden");
+        openPinModal(true);
+      }
+
+      linkAdmin?.addEventListener("click", (e) => {
+        e.preventDefault();
+        if (sessionStorage.getItem(AUTH_KEY) === "1") {
+          if (typeof window.setAppModeView === "function") {
+            window.setAppModeView("admin", true);
+          }
+        } else {
+          openPinModal(false);
+        }
+      });
+
+      btnSubmit?.addEventListener("click", checkPin);
+      btnCancel?.addEventListener("click", closePinModal);
+      input?.addEventListener("keypress", (e) => {
+        if (e.key === "Enter") checkPin();
+      });
+    })();
+  </script>
+</body>
+</html>
