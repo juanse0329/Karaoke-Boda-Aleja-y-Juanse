@@ -1,22 +1,7 @@
 // Configuración central de Firebase Realtime Database y YouTube Data API v3
+// Compatible con tu enrutamiento (tv / teleprompter / admin / guest) y con las referencias usadas en el proyecto
 
-const YOUTUBE_API_KEYS = [
-  "AIzaSyAOhGMVHJXYoMtzozNw9c7lVZewl1F5zS4",
-  "TU_SEGUNDA_YOUTUBE_API_KEY",
-  "TU_TERCERA_YOUTUBE_API_KEY"
-];
-const YOUTUBE_API_KEY = YOUTUBE_API_KEYS[0];
-
-const LOCAL_LIBRARY_CONFIG = {
-  enabled: true,
-  baseUrl: "http://127.0.0.1:8787",
-  catalogEndpoint: "http://127.0.0.1:8787/catalog.json"
-};
-
-const AUDIO_PATHS = {
-  wait: "audio/espera.mp3",
-  applause: "audio/aplausos.mp3"
-};
+const YOUTUBE_API_KEY = "AIzaSyAOhGMVHJXYoMtzozNw9c7lVZewl1F5zS4";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCogxhMW9aVubE4VqE5ZzWQxrxF-vQrj3o",
@@ -53,24 +38,6 @@ if (HAS_FIREBASE) {
     remove: () => Promise.resolve()
   });
   db = { ref: fakeRef };
-}
-
-function saveCache(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify({ ts: Date.now(), value }));
-  } catch (e) {}
-}
-
-function loadCache(key, maxAgeMs = 86400000) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || (Date.now() - (parsed.ts || 0)) > maxAgeMs) return null;
-    return parsed.value;
-  } catch (e) {
-    return null;
-  }
 }
 
 const karaokeRef = db.ref("karaoke");
