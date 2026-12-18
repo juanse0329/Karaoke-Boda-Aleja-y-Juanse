@@ -1,4 +1,4 @@
-let pendingSong = null;
+let tabletPendingSong = null;
 let inactivityTimer = null;
 const INACTIVITY_MS = 20000;
 let activeKeyIndex = 0;
@@ -111,19 +111,27 @@ async function searchYouTube() {
   resultsDiv?.classList.remove("hidden");
   if (resultsDiv) resultsDiv.innerHTML = "<p style='padding:12px 0;'>Buscando en librería local y YouTube...</p>";
 
-  const localMatches = await fetchLocalCatalogMatches(q);
+  let localMatches = [];
+  try {
+    localMatches = await fetchLocalCatalogMatches(q);
+  } catch (e) {
+    localMatches = [];
+  }
+
   let ytMatches = [];
   let quotaExhausted = false;
+  let errorMsg = "";
 
   try {
     ytMatches = await searchYouTubeWithRotation(q);
     saveCache(`${SEARCH_CACHE_KEY}:${q.toLowerCase()}`, ytMatches);
   } catch (err) {
+    errorMsg = err?.message || "ERROR";
     const cached = loadCache(`${SEARCH_CACHE_KEY}:${q.toLowerCase()}`);
     if (Array.isArray(cached) && cached.length) {
       ytMatches = cached;
     }
-    if (err.message === "QUOTA_EXHAUSTED" || err.message === "NO_KEYS") {
+    if (errorMsg === "QUOTA_EXHAUSTED" || errorMsg === "NO_KEYS") {
       quotaExhausted = true;
     }
   }
@@ -132,7 +140,9 @@ async function searchYouTube() {
 
   const combined = [...localMatches, ...ytMatches];
   if (!combined.length) {
-    if (resultsDiv) resultsDiv.innerHTML = "<p>No se encontraron resultados. Puedes usar el enlace manual de YouTube.</p>";
+    if (resultsDiv) {
+      resultsDiv.innerHTML = `<p>No se encontraron resultados (${errorMsg || "sin respuesta"}). Puedes usar el enlace manual de YouTube.</p>`;
+    }
     return;
   }
 
@@ -153,7 +163,7 @@ async function searchYouTube() {
 function selectSongByIndex(index) {
   const item = (window.__lastSearchItems || [])[index];
   if (!item) return;
-  pendingSong = item;
+  tabletPendingSong = item;
   document.getElementById("guest-search-panel")?.classList.add("hidden");
   document.getElementById("confirm-thumb").src = item.thumb;
   document.getElementById("confirm-title").innerText = item.title;
@@ -165,7 +175,7 @@ function tabletAddManualLink() {
   const title = (document.getElementById("tablet-manual-title")?.value || "").trim() || "Canción manual";
   const match = url.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
   if (!match) return alert("Pega un enlace válido de YouTube.");
-  pendingSong = {
+  tabletPendingSong = {
     source: "youtube",
     videoId: match[1],
     localUrl: "",
@@ -174,22 +184,22 @@ function tabletAddManualLink() {
     thumb: `https://img.youtube.com/vi/${match[1]}/mqdefault.jpg`
   };
   document.getElementById("guest-search-panel")?.classList.add("hidden");
-  document.getElementById("confirm-thumb").src = pendingSong.thumb;
-  document.getElementById("confirm-title").innerText = pendingSong.title;
+  document.getElementById("confirm-thumb").src = tabletPendingSong.thumb;
+  document.getElementById("confirm-title").innerText = tabletPendingSong.title;
   document.getElementById("confirm-card")?.classList.remove("hidden");
 }
 
 function cancelSelection() {
-  pendingSong = null;
+  tabletPendingSong = null;
   document.getElementById("confirm-card")?.classList.add("hidden");
   document.getElementById("guest-search-panel")?.classList.remove("hidden");
 }
 
 function confirmSong() {
-  if (!pendingSong) return;
+  if (!tabletPendingSong) return;
   const singer = (document.getElementById("guest-name")?.value || "").trim() || "Invitado";
   const now = Date.now();
-  const songToAssign = { ...pendingSong, singer, order: now, createdAt: now };
+  const songToAssign = { ...tabletPendingSong, singer, order: now, createdAt: now };
 
   db.ref("karaoke/queue").push(songToAssign).catch(() => {});
   const localQueue = loadCache("karaoke_queue_cache") || [];
@@ -200,11 +210,11 @@ function confirmSong() {
   document.getElementById("confirm-card")?.classList.add("hidden");
   document.getElementById("added-summary").innerHTML = `<strong>${songToAssign.title}</strong> asignada para <strong>${singer}</strong>.`;
   document.getElementById("added-card")?.classList.remove("hidden");
-  pendingSong = null;
+  tabletPendingSong = null;
 }
 
 function resetGuestSearch() {
-  pendingSong = null;
+  tabletPendingSong = null;
   const si = document.getElementById("search-input");
   const gn = document.getElementById("guest-name");
   if (si) si.value = "";
@@ -268,6 +278,16 @@ function initGuest() {
   if (btnSearch && !btnSearch.dataset.bound) {
     btnSearch.dataset.bound = "true";
     btnSearch.addEventListener("click", searchYouTube);
+  }
+  const searchInput = document.getElementById("search-input");
+  if (searchInput && !searchInput.dataset.bound) {
+    searchInput.dataset.bound = "true";
+    searchInput.addEventListener("keypress", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        searchYouTube();
+      }
+    });
   }
   document.getElementById("tablet-active")?.addEventListener("click", resetInactivityTimer);
 
