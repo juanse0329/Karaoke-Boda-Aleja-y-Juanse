@@ -507,3 +507,42 @@ body.video-playing #tp-stage-container {
   border: 3px solid rgba(107, 116, 86, 0.35);
   box-shadow: 0 18px 46px rgba(56, 59, 51, 0.18);
 }
+
+
+/* Capa de fondo personalizable desde Admin */
+.bg-custom-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.25s ease, background 0.25s ease;
+}
+body.bg-layer-default .bg-custom-layer {
+  opacity: 1;
+  background: radial-gradient(circle at 20% 20%, rgba(107, 116, 86, 0.12), transparent 55%),
+              radial-gradient(circle at 85% 80%, rgba(76, 84, 59, 0.14), transparent 55%);
+}
+body.bg-layer-soft .bg-custom-layer {
+  opacity: 1;
+  background: linear-gradient(160deg, rgba(228, 231, 220, 0.55), rgba(247, 247, 242, 0.2));
+}
+body.bg-layer-warm .bg-custom-layer {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 0%, rgba(214, 198, 170, 0.35), transparent 65%);
+}
+body.bg-layer-off .bg-custom-layer,
+body.bg-layer-off .ambient-bg {
+  opacity: 0 !important;
+}
+
+/* En PWA instalada en Tablet, ocultar acceso directo a TV */
+body.is-tablet-pwa .mode-switcher a[data-mode-switch="tv"],
+body.is-tablet-pwa .mode-switcher .sep-tv {
+  display: none;
+}
+
+/* Bloqueo TV duplicada */
+#tv-lock-overlay {
+  z-index: 40;
+}
