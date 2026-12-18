@@ -13,7 +13,6 @@
   --olive-light: #E4E7DC;
   --text-dark: #383B33;
   --white: #FFFFFF;
-  --bg-overlay-opacity: 0.14;
   --bg-overlay-tint: rgba(247, 247, 242, 0.14);
 }
 
@@ -262,19 +261,24 @@ input[type="password"]:focus {
   border-color: var(--olive-main);
 }
 
-/* ================== VISTA TV (CON MARCO Y ONDAS CREMA) ================== */
+/* ================== VISTA TV (SIN MARCO EN ESPERA, MARCO SOLO EN VIDEO) ================== */
 #view-tv {
   position: relative;
   z-index: 20;
   width: 100vw;
   height: 100vh;
-  padding: clamp(14px, 2vw, 28px);
+  padding: 0;
   display: grid;
   grid-template-columns: 1fr clamp(270px, 24vw, 390px);
-  gap: 18px;
+  gap: 0;
   overflow: hidden;
   background: transparent;
   isolation: isolate;
+}
+
+body.video-playing #view-tv {
+  padding: clamp(14px, 2vw, 28px);
+  gap: 18px;
 }
 
 #view-tv.tv-playing {
@@ -289,12 +293,19 @@ input[type="password"]:focus {
   position: relative;
   width: 100%;
   height: 100%;
+  background: transparent;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  overflow: hidden;
+  z-index: 25;
+}
+
+body.video-playing #tv-player-container {
   background: #0f110d;
   border-radius: 22px;
   border: 3px solid rgba(107, 116, 86, 0.35);
   box-shadow: 0 18px 46px rgba(56, 59, 51, 0.18);
-  overflow: hidden;
-  z-index: 25;
 }
 
 #tv-player,
@@ -366,14 +377,13 @@ input[type="password"]:focus {
   position: relative;
   z-index: 30;
   background-color: rgba(247, 247, 242, 0.94);
-  border: 1px solid rgba(107, 116, 86, 0.28);
-  border-radius: 22px;
+  border-left: 1px solid rgba(107, 116, 86, 0.28);
   padding: clamp(20px, 2.2vw, 32px) clamp(16px, 1.8vw, 24px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   overflow-y: auto;
-  box-shadow: 0 10px 28px rgba(76, 84, 59, 0.08);
+  box-shadow: -6px 0 24px rgba(76, 84, 59, 0.08);
 }
 
 .sidebar-label { font-size: clamp(0.75rem, 0.9vw, 1.05rem); letter-spacing: 2px; text-transform: uppercase; font-weight: 700; color: var(--olive-dark); margin-bottom: 10px; }
@@ -382,12 +392,10 @@ input[type="password"]:focus {
 .tv-queue-item { background: var(--white); border: 1px solid rgba(107, 116, 86, 0.18); border-radius: 14px; padding: 12px 16px; margin-bottom: 12px; font-size: 0.92rem; }
 .tv-sidebar-footer { text-align: center; font-weight: 600; color: var(--olive-dark); padding-top: 18px; border-top: 1px solid rgba(107, 116, 86, 0.22); }
 
-/* Prioridad Tablet horizontal para TV si el PC no tomó el bloqueo */
+/* Prioridad Tablet horizontal para TV */
 @media (max-width: 1180px) and (orientation: landscape) {
   #view-tv {
     grid-template-columns: 1fr 270px;
-    padding: 12px;
-    gap: 12px;
   }
 }
 
@@ -447,18 +455,23 @@ body.is-tablet-pwa .mode-switcher .sep-tv {
 .pin-modal { position: fixed; inset: 0; z-index: 2000; background: rgba(56, 59, 51, 0.55); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .pin-modal-card { width: 100%; max-width: 340px; background: var(--bg-color); border: 1.5px solid rgba(107, 116, 86, 0.3); border-radius: 20px; padding: 26px 22px; text-align: center; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22); }
 
-/* ================== TELEPROMPTER ESPEJO PURO (SIN PLAYER PROPIO) ================== */
+/* ================== TELEPROMPTER ESPEJO PURO (SIN MARCO EN ESPERA) ================== */
 #view-teleprompter {
   position: relative;
   z-index: 20;
   width: 100vw;
   height: 100vh;
-  padding: clamp(14px, 2vw, 28px);
+  padding: 0;
   display: grid;
   grid-template-columns: 1fr clamp(270px, 24vw, 390px);
-  gap: 18px;
+  gap: 0;
   overflow: hidden;
   background: transparent;
+}
+
+body.video-playing #view-teleprompter {
+  padding: clamp(14px, 2vw, 28px);
+  gap: 18px;
 }
 
 #view-teleprompter.tp-playing {
@@ -477,9 +490,9 @@ body.is-tablet-pwa .mode-switcher .sep-tv {
     radial-gradient(circle at 18% 85%, rgba(107, 116, 86, 0.22), transparent 55%),
     radial-gradient(circle at 85% 15%, rgba(76, 84, 59, 0.16), transparent 50%),
     var(--bg-color);
-  border-radius: 22px;
-  border: 3px solid rgba(107, 116, 86, 0.35);
-  box-shadow: 0 18px 46px rgba(56, 59, 51, 0.18);
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -487,4 +500,10 @@ body.is-tablet-pwa .mode-switcher .sep-tv {
   justify-content: center;
   text-align: center;
   padding: 36px;
+}
+
+body.video-playing #tp-stage-container {
+  border-radius: 22px;
+  border: 3px solid rgba(107, 116, 86, 0.35);
+  box-shadow: 0 18px 46px rgba(56, 59, 51, 0.18);
 }

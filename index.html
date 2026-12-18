@@ -5,11 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Aleja y Juanse — Karaoke</title>
 
+  <!-- Open Graph / WhatsApp Preview (cambia TU-DOMINIO por la URL HTTPS real donde está publicada la web) -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Aleja y Juanse — Karaoke">
+  <meta property="og:description" content="¡Anímate a cantar! Busca tu canción favorita y anótate en la fila del karaoke.">
+  <meta property="og:image" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/icons/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:url" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Aleja y Juanse — Karaoke">
+  <meta name="twitter:description" content="¡Anímate a cantar! Busca tu canción favorita y anótate en la fila del karaoke.">
+  <meta name="twitter:image" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/icons/icon-512.png">
+
+  <!-- PWA / Chrome Install -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Karaoke">
   <meta name="theme-color" content="#F7F7F2">
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
 
   <link rel="preload" href="Font/RhymeTH.otf" as="font" type="font/otf" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -108,7 +124,7 @@
       </div>
       <div class="tablet-idle-actions">
         <button type="button" id="btn-tablet-go-search" class="btn-primary btn-lg">🔍 Buscar canción</button>
-        <button type="button" id="btn-tablet-fullscreen" class="btn-outline fs-btn">⛶ Pantalla completa</button>
+        <button type="button" id="btn-tablet-fullscreen" type="button" class="btn-outline fs-btn">⛶ Pantalla completa</button>
       </div>
     </div>
 
@@ -348,6 +364,12 @@
         document.body.classList.add("is-tablet-pwa");
       }
 
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+
       let screenWakeLock = null;
       let noSleep = null;
 
@@ -366,16 +388,38 @@
         } catch (e) {}
       }
 
+      function isFsActive() {
+        return !!(
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.mozFullScreenElement ||
+          document.msFullscreenElement
+        );
+      }
+
+      function syncFsButtons() {
+        const active = isFsActive();
+        ["btn-tv-fullscreen", "btn-tablet-fullscreen", "btn-tp-fullscreen"].forEach((id) => {
+          document.getElementById(id)?.classList.toggle("hidden", active);
+        });
+      }
+
       function enterFullscreen() {
         activarWakeLock();
         const el = document.documentElement;
-        if (!document.fullscreenElement && el.requestFullscreen) {
-          el.requestFullscreen().catch(() => {});
+        if (!isFsActive()) {
+          if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+          else if (el.msRequestFullscreen) el.msRequestFullscreen();
         }
       }
 
       document.getElementById("btn-tv-fullscreen")?.addEventListener("click", enterFullscreen);
       document.getElementById("btn-tablet-fullscreen")?.addEventListener("click", enterFullscreen);
+      ["fullscreenchange", "webkitfullscreenchange", "mozfullscreenchange", "MSFullscreenChange"].forEach((evt) => {
+        document.addEventListener(evt, syncFsButtons);
+      });
+      syncFsButtons();
 
       const ADMIN_PASS = "AlejaJuanse2027";
       const AUTH_KEY = "karaoke_admin_ok";

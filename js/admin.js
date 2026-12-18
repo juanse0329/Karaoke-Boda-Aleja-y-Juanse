@@ -60,7 +60,6 @@ function setAudioVolume(val) {
 function initAdmin() {
   ensureAudioPlayers();
 
-  // Limpieza preventiva de estados huérfanos si current existe sin cola ni progreso
   db.ref("karaoke/current").once("value").then((curSnap) => {
     const cur = curSnap.val();
     if (cur && (!cur.videoId && !cur.localUrl)) {

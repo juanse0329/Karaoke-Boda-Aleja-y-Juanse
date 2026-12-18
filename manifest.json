@@ -1,6 +1,7 @@
 {
   "name": "Karaoke Aleja y Juanse",
   "short_name": "Karaoke",
+  "description": "Busca tu canción favorita y anótate en la fila del karaoke.",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#F7F7F2",
@@ -11,12 +12,14 @@
     {
       "src": "icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     },
     {
       "src": "icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }

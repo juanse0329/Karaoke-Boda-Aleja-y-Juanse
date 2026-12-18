@@ -172,11 +172,12 @@ function initTV() {
     btnStart.addEventListener("click", () => {
       tvUnlocked = true;
       btnStart.classList.add("hidden");
+      ensureTvPlayer();
       db.ref("karaoke/current").once("value").then((snap) => {
         const cur = snap.val();
         if (cur) autoStartEnabled ? startCurrentVideo(cur) : showNextUpAndWait(cur);
         else showTvScreen("idle");
-      });
+      }).catch(() => showTvScreen("idle"));
     });
   }
 
