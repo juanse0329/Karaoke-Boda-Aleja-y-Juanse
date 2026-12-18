@@ -472,5 +472,33 @@
       input?.addEventListener("keypress", (e) => { if (e.key === "Enter") checkPin(); });
     })();
   </script>
+  })();
+  </script>
+
+  <script>
+    document.addEventListener("click", (e) => {
+      const goBtn = e.target.closest("#btn-tablet-go-search");
+      if (goBtn) {
+        e.preventDefault();
+        document.getElementById("tablet-idle")?.classList.add("hidden");
+        document.getElementById("tablet-active")?.classList.remove("hidden");
+        if (typeof resetGuestSearch === "function") resetGuestSearch();
+        if (typeof resetInactivityTimer === "function") resetInactivityTimer();
+      }
+
+      const backBtn = e.target.closest("#btn-tablet-back-home");
+      if (backBtn) {
+        e.preventDefault();
+        if (typeof goToHomeView === "function") {
+          goToHomeView();
+        } else {
+          document.getElementById("tablet-active")?.classList.add("hidden");
+          document.getElementById("tablet-idle")?.classList.remove("hidden");
+        }
+      }
+    });
+  </script>
+</body>
+</html>
 </body>
 </html>
