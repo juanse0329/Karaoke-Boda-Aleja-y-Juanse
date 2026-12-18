@@ -14,8 +14,8 @@ const LOCAL_LIBRARY_CONFIG = {
 };
 
 const AUDIO_PATHS = {
-  wait: "sounds/espera.mp3",
-  applause: "sounds/aplausos.mp3"
+  wait: "audio/espera.mp3",
+  applause: "audio/aplausos.mp3"
 };
 
 const firebaseConfig = {

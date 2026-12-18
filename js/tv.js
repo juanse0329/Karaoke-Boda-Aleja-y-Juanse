@@ -1,4 +1,49 @@
 let tvPlayer;
+
+let tvWaitAudio = null;
+let tvApplauseAudio = null;
+let tvAudioUnlocked = false;
+let tvAutoAssignInFlight = false;
+
+function getTvWaitAudio() {
+  if (!tvWaitAudio) {
+    const src = (typeof AUDIO_PATHS !== "undefined" && AUDIO_PATHS.wait) || "audio/espera.mp3";
+    tvWaitAudio = new Audio(src);
+    tvWaitAudio.loop = true;
+    tvWaitAudio.volume = 0.45;
+  }
+  return tvWaitAudio;
+}
+
+function getTvApplauseAudio() {
+  if (!tvApplauseAudio) {
+    const src = (typeof AUDIO_PATHS !== "undefined" && AUDIO_PATHS.applause) || "audio/aplausos.mp3";
+    tvApplauseAudio = new Audio(src);
+    tvApplauseAudio.volume = 0.85;
+  }
+  return tvApplauseAudio;
+}
+
+function syncTvWaitMusic(shouldPlay) {
+  const audio = getTvWaitAudio();
+  if (!shouldPlay || !tvUnlocked) {
+    try { audio.pause(); } catch (e) {}
+    return;
+  }
+  try {
+    audio.play().catch(() => {});
+  } catch (e) {}
+}
+
+function playTvApplause() {
+  if (!tvUnlocked) return;
+  const audio = getTvApplauseAudio();
+  try {
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+  } catch (e) {}
+}
+
 let tvUnlocked = false;
 let isTransitioning = false;
 let waitingForManualPlay = false;
@@ -84,8 +129,8 @@ function showTvScreen(screen) {
   } else {
     viewTv?.classList.remove("tv-playing");
     document.body.classList.remove("video-playing");
-    if (screen === "idle") document.getElementById("tv-idle")?.classList.remove("hidden");
-    if (screen === "congrats") document.getElementById("tv-congrats")?.classList.remove("hidden");
+    if (screen === "idle") { document.getElementById("tv-idle")?.classList.remove("hidden"); syncTvWaitMusic(true); } else { syncTvWaitMusic(false); }
+    if (screen === "congrats") { document.getElementById("tv-congrats")?.classList.remove("hidden"); playTvApplause(); }
     if (screen === "next") document.getElementById("tv-next-up")?.classList.remove("hidden");
   }
 }
@@ -171,7 +216,9 @@ function initTV() {
     btnStart.dataset.bound = "true";
     btnStart.addEventListener("click", () => {
       tvUnlocked = true;
+      tvAudioUnlocked = true;
       btnStart.classList.add("hidden");
+      syncTvWaitMusic(true);
       ensureTvPlayer();
       db.ref("karaoke/current").once("value").then((snap) => {
         const cur = snap.val();
@@ -191,12 +238,28 @@ function initTV() {
   });
 
   db.ref("karaoke/queue").on("value", (snap) => {
-    const items = Object.values(snap.val() || {}).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const raw = snap.val() || {};
+    const entries = Object.entries(raw).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+    const items = entries.map(([, v]) => v);
     const qDiv = document.getElementById("tv-queue");
     if (qDiv) {
       qDiv.innerHTML = items.length
         ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${it.singer}</strong><br>${it.title}</div>`).join("")
         : "<p style='opacity:0.65;'>La fila está vacía</p>";
+    }
+
+    if (entries.length > 0 && !isTransitioning && !tvAutoAssignInFlight) {
+      tvAutoAssignInFlight = true;
+      db.ref("karaoke/current").once("value").then((curSnap) => {
+        if (!curSnap.val()) {
+          const [firstKey, firstSong] = entries[0];
+          db.ref("karaoke/current").set(firstSong).then(() => {
+            db.ref("karaoke/queue/" + firstKey).remove().catch(() => {});
+          }).catch(() => {});
+        }
+      }).finally(() => {
+        tvAutoAssignInFlight = false;
+      });
     }
   });
 

@@ -6,12 +6,12 @@ let waitAudioOn = false;
 
 function ensureAudioPlayers() {
   if (!waitAudio) {
-    waitAudio = new Audio("audio/espera.mp3");
+    waitAudio = new Audio((typeof AUDIO_PATHS !== "undefined" && AUDIO_PATHS.wait) || "audio/espera.mp3");
     waitAudio.loop = true;
     waitAudio.volume = 0.6;
   }
   if (!applauseAudio) {
-    applauseAudio = new Audio("audio/aplausos.mp3");
+    applauseAudio = new Audio((typeof AUDIO_PATHS !== "undefined" && AUDIO_PATHS.applause) || "audio/aplausos.mp3");
     applauseAudio.volume = 0.8;
   }
 }
