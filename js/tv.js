@@ -46,6 +46,11 @@ function playTvApplause() {
   } catch (e) {}
 }
 
+function stopTvVideoImmediately() {
+  try { tvPlayer?.pauseVideo?.(); } catch (e) {}
+  try { tvPlayer?.stopVideo?.(); } catch (e) {}
+}
+
 // Persistencia de videos/canales problemáticos (bloqueo automático tras fallo)
 const BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
 const BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
@@ -152,23 +157,27 @@ function showTvScreen(screen) {
   document.getElementById("tv-watermark")?.classList.add("hidden");
 
   if (screen === "player") {
-    viewTv?.classList.add("tv-playing");
+    viewTv?.classList.add("tv-playing", "tv-fullscreen-video");
+    document.body.classList.add("video-playing");
     document.getElementById("tv-watermark")?.classList.remove("hidden");
     syncTvWaitMusic(false);
   } else {
-    viewTv?.classList.remove("tv-playing");
+    viewTv?.classList.remove("tv-playing", "tv-fullscreen-video");
+    document.body.classList.remove("video-playing");
+
     if (screen === "idle") {
       document.getElementById("tv-idle")?.classList.remove("hidden");
       syncTvWaitMusic(true);
+    } else if (screen === "next") {
+      document.getElementById("tv-next-up")?.classList.remove("hidden");
+      syncTvWaitMusic(true); // Música de espera también suena en el llamado
     } else {
       syncTvWaitMusic(false);
     }
+
     if (screen === "congrats") {
       document.getElementById("tv-congrats")?.classList.remove("hidden");
       playTvApplause();
-    }
-    if (screen === "next") {
-      document.getElementById("tv-next-up")?.classList.remove("hidden");
     }
   }
 }
@@ -193,7 +202,7 @@ function showNextUpAndWait(song) {
   const titleEl = document.getElementById("tv-next-song-title");
   if (singerEl) singerEl.innerText = song.singer || "Siguiente cantante";
   if (titleEl) titleEl.innerText = song.title || "";
-  try { tvPlayer?.stopVideo?.(); } catch (e) {}
+  stopTvVideoImmediately();
   showTvScreen("next");
 }
 
@@ -203,6 +212,7 @@ function tvPrepareNext(autoPlayIfReady = false) {
     const data = snap.val();
     if (!data) {
       db.ref("karaoke/current").set(null);
+      stopTvVideoImmediately();
       showTvScreen("idle");
       return;
     }
@@ -269,7 +279,8 @@ function initTV() {
   db.ref("karaoke/settings/waitAudio").on("value", (snap) => {
     waitAudioEnabled = snap.val() !== false;
     const isIdle = !document.getElementById("tv-idle")?.classList.contains("hidden");
-    syncTvWaitMusic(isIdle);
+    const isNext = !document.getElementById("tv-next-up")?.classList.contains("hidden");
+    syncTvWaitMusic(isIdle || isNext);
   });
 
   db.ref("karaoke/settings/applauseAudio").on("value", (snap) => {
@@ -305,7 +316,6 @@ function initTV() {
         : "<p style='opacity:0.65;'>La fila está vacía</p>";
     }
 
-    // Si hay canciones en la cola y no hay canción activa, alista la primera automáticamente
     if (tvUnlocked && !isTransitioning && !waitingForManualPlay && items.length > 0) {
       db.ref("karaoke/current").once("value").then((curSnap) => {
         if (!curSnap.val()) tvPrepareNext(false);
@@ -322,6 +332,7 @@ function initTV() {
       waitingForManualPlay = false;
       if (nowEl) nowEl.innerText = "Esperando canción...";
       db.ref("karaoke/progress").set(null).catch(() => {});
+      stopTvVideoImmediately();
       if (!isTransitioning) showTvScreen("idle");
       return;
     }
@@ -348,7 +359,6 @@ function initTV() {
           else tvPlayer.loadVideoById(pendingSong.videoId);
         });
       } else {
-        // Respaldo: si no había canción en current, saca la primera de la cola y la reproduce
         tvPrepareNext(true);
       }
     }
@@ -358,13 +368,16 @@ function initTV() {
     if (cmd.action === "forward" && tvPlayer?.seekTo) tvPlayer.seekTo((tvPlayer.getCurrentTime?.() || 0) + 10, true);
     if (cmd.action === "volume") tvPlayer?.setVolume?.(cmd.value);
     if (cmd.action === "mute") cmd.value ? tvPlayer?.mute?.() : tvPlayer?.unMute?.();
-    if (cmd.action === "stopNext") handleSongEnded();
+    if (cmd.action === "stopNext") {
+      stopTvVideoImmediately();
+      handleSongEnded();
+    }
     if (cmd.action === "idle") {
       isTransitioning = false;
       waitingForManualPlay = false;
       currentSongMeta = null;
       pendingSong = null;
-      try { tvPlayer?.stopVideo?.(); } catch (e) {}
+      stopTvVideoImmediately();
       showTvScreen("idle");
     }
   });
@@ -373,6 +386,7 @@ function initTV() {
 function handleSongEnded() {
   if (isTransitioning) return;
   isTransitioning = true;
+  stopTvVideoImmediately();
   db.ref("karaoke/progress").set(null).catch(() => {});
 
   db.ref("karaoke/current").once("value").then((curSnap) => {
