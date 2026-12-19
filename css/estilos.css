@@ -948,3 +948,17 @@ body:has(#view-teleprompter:not(.hidden)) .watercolor-top-right {
 body:has(#view-teleprompter:not(.hidden)) .watercolor-bottom-left {
   z-index: 25 !important;
 }
+
+
+/* ================== VIDEO LOCAL EN TV / TELEPROMPTER ================== */
+#local-video-player,
+#tv-player-container video,
+#tp-player-container video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  background: #000 !important;
+  z-index: 5 !important;
+}

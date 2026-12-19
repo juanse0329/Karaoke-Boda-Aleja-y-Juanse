@@ -62,6 +62,9 @@ function applyManualMode(mode) {
   const toggle = document.getElementById("admin-solo-local-toggle");
   if (toggle) toggle.checked = soloLocalOn;
   KaraokeSync.setMode(normalized);
+  if (typeof db !== "undefined" && typeof HAS_FIREBASE !== "undefined" && HAS_FIREBASE) {
+    db.ref("karaoke/settings/manualMode").set(normalized).catch(() => {});
+  }
 }
 
 function toggleSoloLocal() {

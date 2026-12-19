@@ -94,6 +94,7 @@ const KaraokeSync = (function () {
   let lastCmdTs = 0;
   let lastStatusSignature = "";
   let started = false;
+  let applyingRemoteMode = false;
 
   const cache = {
     current: null,
@@ -379,6 +380,17 @@ const KaraokeSync = (function () {
         emit(p, snap.val());
       });
     });
+
+    // Sincronizar modo manual (cloud / lan) en todos los dispositivos desde Admin
+    db.ref("karaoke/settings/manualMode").on("value", (snap) => {
+      const remoteMode = snap.val();
+      if (remoteMode !== "lan" && remoteMode !== "cloud") return;
+      if (remoteMode === manualMode || applyingRemoteMode) return;
+      applyingRemoteMode = true;
+      setMode(remoteMode, { fromRemote: true }).finally(() => {
+        applyingRemoteMode = false;
+      });
+    });
   }
 
   function on(path, cb) {
@@ -388,12 +400,17 @@ const KaraokeSync = (function () {
     if (path === "karaoke/settings/soloLocal") cb({ val: () => manualMode === "lan" });
   }
 
-  async function setMode(nextMode) {
+  async function setMode(nextMode, opts = {}) {
     const mode = nextMode === "lan" ? "lan" : "cloud";
+    const fromRemote = Boolean(opts && opts.fromRemote);
     manualMode = mode;
     soloLocalManual = mode === "lan";
     cache.settings.soloLocal = soloLocalManual;
     try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch (e) {}
+
+    if (!fromRemote && HAS_FIREBASE) {
+      db.ref("karaoke/settings/manualMode").set(mode).catch(() => {});
+    }
 
     if (mode === "lan") {
       lanCooldownUntil = 0;
@@ -542,7 +559,7 @@ const KaraokeSync = (function () {
       if (t) clearTimeout(t);
       if (!res.ok) return [];
       const data = await res.json();
-      const list = Array.isArray(data) ? data : [];
+      const list = Array.isArray(data) ? data : (Array.isArray(data.videos) ? data.videos : []);
       const q = normalizeMediaText(queryText);
       if (!q) return list;
 
