@@ -314,16 +314,25 @@ function renderSearchResults(resultsDiv, items) {
   if (!resultsDiv) return;
   resultsDiv.innerHTML = items.map((item, idx) => {
     const vid = item.videoId || item.id || `local_${idx}_${Date.now()}`;
-    const displayTitle = String(item.title || item.file || "").replace(/'/g, "").replace(/"/g, "");
-    const thumb = item.thumb || "icons/icon-192.png";
-    const channel = item.channelTitle || (item.source === "local" ? "Librería Local PC" : "");
+    const rawTitle = String(item.title || item.file || "").replace(/'/g, "").replace(/"/g, "").trim();
+    const artist = String(item.artist || "").replace(/'/g, "").replace(/"/g, "").trim();
     const source = item.source === "local" ? "local" : "youtube";
+    const thumb = item.thumb || "icons/icon-192.png";
+    const channel = item.channelTitle || (source === "local" ? "Librería Local PC" : "");
     const localUrl = String(item.localUrl || item.url || "").replace(/^http:\/\//i, "https://");
     const file = item.file || "";
 
+    const localFullLabel = artist && rawTitle.toLowerCase() !== artist.toLowerCase()
+      ? `${rawTitle} - ${artist}`
+      : rawTitle;
+    const displayTitle = source === "local" ? localFullLabel : rawTitle;
+    const metaLabel = source === "local"
+      ? `💻 Local PC${artist ? ` • ${artist}` : ""} • ${channel}`
+      : `🌐 YouTube • ${channel}`;
+
     const payload = encodeURIComponent(JSON.stringify({
       videoId: vid,
-      title: source === "local" ? `${item.artist ? item.artist + " - " : ""}${displayTitle}` : displayTitle,
+      title: displayTitle,
       thumb,
       channelTitle: channel,
       source,
@@ -336,7 +345,7 @@ function renderSearchResults(resultsDiv, items) {
         <img src="${thumb}" alt="" onerror="this.style.display='none'">
         <div class="result-info">
           <div class="result-title">${displayTitle}</div>
-          <div class="result-meta">${source === "local" ? "💻 Local PC" : "🌐 YouTube"} • ${channel}</div>
+          <div class="result-meta">${metaLabel}</div>
         </div>
         <button type="button" class="btn-primary btn-large-action" onclick="selectSongFromEncoded('${payload}')">Elegir</button>
       </div>`;
@@ -366,7 +375,6 @@ async function searchYouTube() {
   const tokens = qNorm.split(" ").filter(Boolean);
 
   if (status.soloLocalManual) {
-    // 1. Filtrar al instante desde la caché en memoria/localStorage
     const renderLocalMatches = (catalog) => {
       if (!catalog.length) {
         if (resultsDiv) {
@@ -376,7 +384,7 @@ async function searchYouTube() {
       }
       const localMatches = catalog
         .filter((it) => {
-          const hay = normFn(`${it.artist || ""} ${it.title || ""} ${it.file || ""}`);
+          const hay = normFn(`${it.title || ""} ${it.artist || ""} ${it.file || ""}`);
           return hay.includes(qNorm) || tokens.every((tok) => hay.includes(tok));
         })
         .map((it) => ({
@@ -394,7 +402,6 @@ async function searchYouTube() {
 
     if (localCatalogCache.length > 0) {
       renderLocalMatches(localCatalogCache);
-      // Refrescar en segundo plano sin bloquear la UI
       refreshLocalCatalogInBackground();
     } else {
       if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
