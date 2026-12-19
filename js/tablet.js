@@ -1,4 +1,4 @@
-let pendingSong = null;
+let tabletPendingSong = null;
 let inactivityTimer = null;
 const INACTIVITY_MS = 20000; // 20 segundos
 
@@ -334,7 +334,7 @@ function selectSong(videoId, title, thumb, channelTitle = "") {
     alert("Este video o canal está bloqueado porque no permite reproducción en pantalla.");
     return;
   }
-  pendingSong = { videoId, title, thumb, channelTitle };
+  tabletPendingSong = { videoId, title, thumb, channelTitle };
   document.getElementById("guest-search-panel")?.classList.add("hidden");
   document.getElementById("confirm-thumb").src = thumb;
   document.getElementById("confirm-title").innerText = title;
@@ -342,17 +342,17 @@ function selectSong(videoId, title, thumb, channelTitle = "") {
 }
 
 function cancelSelection() {
-  pendingSong = null;
+  tabletPendingSong = null;
   document.getElementById("confirm-card")?.classList.add("hidden");
   document.getElementById("guest-search-panel")?.classList.remove("hidden");
   document.getElementById("search-results")?.classList.remove("hidden");
 }
 
 function confirmSong() {
-  if (!pendingSong) return;
+  if (!tabletPendingSong) return;
   const singer = (document.getElementById("guest-name")?.value || "").trim() || "Invitado";
   const now = Date.now();
-  const songToAssign = { ...pendingSong };
+  const songToAssign = { ...tabletPendingSong };
 
   db.ref("karaoke/queue").push({
     ...songToAssign,
@@ -368,12 +368,12 @@ function confirmSong() {
     document.getElementById("added-summary").innerHTML =
       `<strong>${songToAssign.title}</strong> quedó asignada para <strong>${singer}</strong>.<br>Hay <strong>${count}</strong> canción(es) en la cola.`;
     document.getElementById("added-card")?.classList.remove("hidden");
-    pendingSong = null;
+    tabletPendingSong = null;
   });
 }
 
 function resetGuestSearch() {
-  pendingSong = null;
+  tabletPendingSong = null;
   const si = document.getElementById("search-input");
   const gn = document.getElementById("guest-name");
   if (si) {
