@@ -17,10 +17,10 @@ function formatTime(sec) {
 function renderSyncStatusBadge(status) {
   const el = document.getElementById("admin-sync-status");
   if (!el || !status) return;
-  const modeLabel = status.manualMode === "lan" ? "LAN (Manual)" : "Híbrido/Nube (Manual)";
+  const modeLabel = status.manualMode === "lan" ? "Solo local (sin internet)" : "Híbrido (Local + YouTube)";
   const conn = status.manualMode === "lan"
     ? (status.lanReachable ? "PC OK" : "PC sin respuesta")
-    : (status.wanOnline ? "Firebase OK" : "Sin WAN");
+    : (status.wanOnline ? "Online OK" : "Sin internet");
   el.innerText = `${modeLabel} • ${conn}`;
 }
 
@@ -61,7 +61,7 @@ function applyManualMode(mode) {
   soloLocalOn = normalized === "lan";
   const toggle = document.getElementById("admin-solo-local-toggle");
   if (toggle) toggle.checked = soloLocalOn;
-  KaraokeSync.setMode(normalized);
+  KaraokeSync.setMode(normalized, { preservePlayback: true });
   if (typeof db !== "undefined" && typeof HAS_FIREBASE !== "undefined" && HAS_FIREBASE) {
     db.ref("karaoke/settings/manualMode").set(normalized).catch(() => {});
   }
