@@ -129,7 +129,7 @@
       </div>
     </div>
 
-    <!-- Pantalla de búsqueda Tablet (chibis pensando a media altura, ligeramente centrados) -->
+    <!-- Pantalla de búsqueda Tablet -->
     <div id="tablet-active" class="hidden">
       <img src="Ilustraciones/Aleja Pensando.webp" alt="Aleja pensando" class="side-chibi-thinking side-chibi-left chibi-float" aria-hidden="true">
       <img src="Ilustraciones/Juanse Pensando.webp" alt="Juanse pensando" class="side-chibi-thinking side-chibi-right chibi-float delay" aria-hidden="true">
@@ -281,6 +281,14 @@
     <div class="card">
       <p class="card-label">Personas inscritas</p>
       <div id="admin-singers"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+        <p class="card-label" style="margin:0;">Historial (ya cantadas o saltadas)</p>
+        <button type="button" class="btn-danger" style="padding:6px 10px; font-size:0.8rem;" onclick="clearHistory()">🗑 Limpiar historial</button>
+      </div>
+      <div id="admin-history"></div>
     </div>
   </section>
 

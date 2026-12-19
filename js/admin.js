@@ -96,8 +96,8 @@ function initAdmin() {
     const sDiv = document.getElementById("admin-singers");
     if (!qDiv) return;
     if (!entries.length) {
-      qDiv.innerHTML = "<p style=\x27color:#777;\x27>La cola está vacía.</p>";
-      if (sDiv) sDiv.innerHTML = "<p style=\x27color:#777;\x27>Nadie en espera.</p>";
+      qDiv.innerHTML = "<p style='color:#777;'>La cola está vacía.</p>";
+      if (sDiv) sDiv.innerHTML = "<p style='color:#777;'>Nadie en espera.</p>";
       return;
     }
     qDiv.innerHTML = entries.map(([id, item], idx) => `
@@ -107,15 +107,56 @@ function initAdmin() {
           <div class="result-meta">${item.singer}</div>
         </div>
         <div class="queue-actions">
-          ${idx > 0 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem(\x27${id}\x27, -1)">↑</button>` : ""}
-          ${idx < entries.length - 1 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem(\x27${id}\x27, 1)">↓</button>` : ""}
-          <button type="button" class="btn-danger" onclick="removeFromQueue(\x27${id}\x27)">✕</button>
+          ${idx > 0 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem('${id}', -1)">↑</button>` : ""}
+          ${idx < entries.length - 1 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem('${id}', 1)">↓</button>` : ""}
+          <button type="button" class="btn-danger" onclick="removeFromQueue('${id}')">✕</button>
         </div>
       </div>`).join("");
     if (sDiv) {
       sDiv.innerHTML = [...new Set(entries.map(([, item]) => item.singer))].map((s) => `<span class="singer-pill">🎤 ${s}</span>`).join("");
     }
   });
+
+  db.ref("karaoke/history").on("value", (snap) => {
+    const hDiv = document.getElementById("admin-history");
+    if (!hDiv) return;
+    const data = snap.val() || {};
+    const entries = Object.entries(data).reverse();
+    if (!entries.length) {
+      hDiv.innerHTML = "<p style='color:#777; font-size:0.9rem;'>Aún no hay canciones en el historial.</p>";
+      return;
+    }
+    hDiv.innerHTML = entries.map(([id, item]) => `
+      <div class="queue-item">
+        <div class="result-info">
+          <div class="result-title">${item.title || "Canción"}</div>
+          <div class="result-meta">${item.singer || "Invitado"}</div>
+        </div>
+        <div class="queue-actions">
+          <button type="button" class="btn-primary" onclick="recallFromHistory('${id}')">↩ Volver a la cola</button>
+        </div>
+      </div>`).join("");
+  });
+}
+
+function recallFromHistory(id) {
+  db.ref("karaoke/history/" + id).once("value").then((snap) => {
+    const song = snap.val();
+    if (!song) return;
+    const now = Date.now();
+    db.ref("karaoke/queue").push({
+      ...song,
+      order: now,
+      createdAt: now
+    }).then(() => {
+      db.ref("karaoke/history/" + id).remove();
+    });
+  });
+}
+
+function clearHistory() {
+  if (!confirm("¿Seguro que quieres borrar todo el historial de canciones?")) return;
+  db.ref("karaoke/history").remove();
 }
 
 function seekVideo(val) {
