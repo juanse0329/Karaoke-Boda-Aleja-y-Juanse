@@ -1,7 +1,7 @@
 // Configuración central: Firebase Realtime Database, YouTube Data API v3 y Árbitro LAN/Cloud (100% MANUAL)
 
 const YOUTUBE_API_KEY = "AIzaSyAOhGMVHJXYoMtzozNw9c7lVZewl1F5zS4";
-const LAN_SERVER_URL = "http://192.168.1.12:8765";
+const LAN_SERVER_URL = "https://10.144.249.234:8443";
 const LAN_HEALTH_TIMEOUT_MS = 1800;
 const PROGRESS_PUSH_MIN_MS = 2500;
 const LAN_FAILURE_COOLDOWN_MS = 12000;
