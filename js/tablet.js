@@ -2,8 +2,8 @@ let tabletPendingSong = null;
 let inactivityTimer = null;
 const INACTIVITY_MS = 20000; // 20 segundos
 
-const BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
-const BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
+const TABLET_BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
+const TABLET_BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
 
 let blockedVideosSet = new Set();
 let blockedChannelsSet = new Set();
@@ -39,8 +39,8 @@ function encodeVideoKey(videoId) {
   return String(videoId || "").trim().replace(/[.#$\[\]/]/g, "_");
 }
 
-blockedVideosSet = loadLocalBlockedSet(BLOCKED_VIDEOS_KEY);
-blockedChannelsSet = loadLocalBlockedSet(BLOCKED_CHANNELS_KEY);
+blockedVideosSet = loadLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY);
+blockedChannelsSet = loadLocalBlockedSet(TABLET_BLOCKED_CHANNELS_KEY);
 
 function bindBlockedListsSync() {
   if (blockedSyncBound || typeof db === "undefined") return;
@@ -49,7 +49,7 @@ function bindBlockedListsSync() {
   try {
     db.ref("karaoke/blockedVideos").on("value", (snap) => {
       const val = snap.val() || {};
-      const nextSet = new Set(loadLocalBlockedSet(BLOCKED_VIDEOS_KEY));
+      const nextSet = new Set(loadLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY));
       Object.entries(val).forEach(([key, entry]) => {
         if (entry && typeof entry === "object" && entry.videoId) {
           nextSet.add(String(entry.videoId).trim());
@@ -60,12 +60,12 @@ function bindBlockedListsSync() {
         }
       });
       blockedVideosSet = nextSet;
-      saveLocalBlockedSet(BLOCKED_VIDEOS_KEY, blockedVideosSet);
+      saveLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY, blockedVideosSet);
     });
 
     db.ref("karaoke/blockedChannels").on("value", (snap) => {
       const val = snap.val() || {};
-      const nextSet = new Set(loadLocalBlockedSet(BLOCKED_CHANNELS_KEY));
+      const nextSet = new Set(loadLocalBlockedSet(TABLET_BLOCKED_CHANNELS_KEY));
       Object.entries(val).forEach(([key, entry]) => {
         if (entry && typeof entry === "object" && entry.channelTitle) {
           const norm = normalizeChannelName(entry.channelTitle);
@@ -81,7 +81,7 @@ function bindBlockedListsSync() {
         }
       });
       blockedChannelsSet = nextSet;
-      saveLocalBlockedSet(BLOCKED_CHANNELS_KEY, blockedChannelsSet);
+      saveLocalBlockedSet(TABLET_BLOCKED_CHANNELS_KEY, blockedChannelsSet);
     });
   } catch (e) {}
 }
@@ -92,12 +92,12 @@ function blockVideoAndUploader(videoId, channelTitle) {
 
   if (cleanVid) {
     blockedVideosSet.add(cleanVid);
-    saveLocalBlockedSet(BLOCKED_VIDEOS_KEY, blockedVideosSet);
+    saveLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY, blockedVideosSet);
   }
 
   if (cleanChannel) {
     blockedChannelsSet.add(cleanChannel);
-    saveLocalBlockedSet(BLOCKED_CHANNELS_KEY, blockedChannelsSet);
+    saveLocalBlockedSet(TABLET_BLOCKED_CHANNELS_KEY, blockedChannelsSet);
   }
 
   if (typeof db !== "undefined") {
