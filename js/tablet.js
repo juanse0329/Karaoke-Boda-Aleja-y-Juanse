@@ -1,10 +1,39 @@
 let tabletPendingSong = null;
 let inactivityTimer = null;
 const INACTIVITY_MS = 20000;
-let localCatalogCache = [];
+const LOCAL_CATALOG_CACHE_KEY = "karaoke_local_catalog_cache_v1";
+let localCatalogCache = (() => {
+  try {
+    const raw = localStorage.getItem(LOCAL_CATALOG_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+})();
+let localCatalogFetchPromise = null;
 let currentSyncStatus = KaraokeSync.getStatus();
 let latestQueueData = {};
 let latestCurrentSong = null;
+
+function refreshLocalCatalogInBackground() {
+  if (localCatalogFetchPromise) return localCatalogFetchPromise;
+  localCatalogFetchPromise = KaraokeSync.fetchLocalCatalog()
+    .then((items) => {
+      if (Array.isArray(items) && items.length) {
+        localCatalogCache = items;
+        try {
+          localStorage.setItem(LOCAL_CATALOG_CACHE_KEY, JSON.stringify(items));
+        } catch (e) {}
+      }
+      return localCatalogCache;
+    })
+    .catch(() => localCatalogCache)
+    .finally(() => {
+      localCatalogFetchPromise = null;
+    });
+  return localCatalogFetchPromise;
+}
 
 const TABLET_BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
 const TABLET_BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
@@ -154,6 +183,9 @@ function goToSearchView() {
   resetGuestSearch();
   resetInactivityTimer();
   updateFullscreenButton();
+  if (KaraokeSync.getStatus().manualMode === "lan") {
+    refreshLocalCatalogInBackground();
+  }
 }
 
 function goToHomeView() {
@@ -195,11 +227,7 @@ function renderGuestQueue(data) {
 
 function initGuest() {
   bindBlockedListsSync();
-  if (KaraokeSync.getStatus().manualMode === "lan") {
-    KaraokeSync.fetchLocalCatalog().then((items) => {
-      if (items.length) localCatalogCache = items;
-    });
-  }
+  refreshLocalCatalogInBackground();
 
   const btnGoSearch = document.getElementById("btn-tablet-go-search");
   const btnFullscreen = document.getElementById("btn-tablet-fullscreen");
@@ -262,6 +290,9 @@ function initGuest() {
       else if (!currentSyncStatus.wanOnline) badge.innerText = "Sin internet — Solo librería local";
       else badge.innerText = "Modo: Nube / Híbrido (manual)";
     }
+    if (currentSyncStatus.soloLocalManual) {
+      refreshLocalCatalogInBackground();
+    }
   });
 }
 
@@ -287,7 +318,7 @@ function renderSearchResults(resultsDiv, items) {
     const thumb = item.thumb || "icons/icon-192.png";
     const channel = item.channelTitle || (item.source === "local" ? "Librería Local PC" : "");
     const source = item.source === "local" ? "local" : "youtube";
-    const localUrl = item.localUrl || item.url || "";
+    const localUrl = String(item.localUrl || item.url || "").replace(/^http:\/\//i, "https://");
     const file = item.file || "";
 
     const payload = encodeURIComponent(JSON.stringify({
@@ -335,34 +366,40 @@ async function searchYouTube() {
   const tokens = qNorm.split(" ").filter(Boolean);
 
   if (status.soloLocalManual) {
-    if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
-    try {
-      const res = await fetch(`${LAN_SERVER_URL}/catalog.json`, { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (Array.isArray(data.videos) ? data.videos : []);
-        if (list.length) localCatalogCache = list;
+    // 1. Filtrar al instante desde la caché en memoria/localStorage
+    const renderLocalMatches = (catalog) => {
+      if (!catalog.length) {
+        if (resultsDiv) {
+          resultsDiv.innerHTML = "<p class='guest-text-large'>No se pudo leer el catálogo local (0 canciones cargadas). Verifica que el PC siga activo en LAN.</p>";
+        }
+        return;
       }
-    } catch (e) {}
+      const localMatches = catalog
+        .filter((it) => {
+          const hay = normFn(`${it.artist || ""} ${it.title || ""} ${it.file || ""}`);
+          return hay.includes(qNorm) || tokens.every((tok) => hay.includes(tok));
+        })
+        .map((it) => ({
+          ...it,
+          source: "local",
+          localUrl: String(it.url || it.localUrl || "").replace(/^http:\/\//i, "https://")
+        }));
 
-    if (!localCatalogCache.length) {
-      if (resultsDiv) {
-        resultsDiv.innerHTML = "<p class='guest-text-large'>No se pudo leer el catálogo local (0 canciones cargadas). Verifica que el PC siga activo en LAN.</p>";
+      if (localMatches.length > 0) {
+        renderSearchResults(resultsDiv, localMatches.slice(0, 12));
+      } else if (resultsDiv) {
+        resultsDiv.innerHTML = `<p class='guest-text-large'>No hay coincidencias para "${q}" entre las ${catalog.length} canciones locales.</p>`;
       }
-      return;
-    }
+    };
 
-    const localMatches = localCatalogCache
-      .filter((it) => {
-        const hay = normFn(`${it.artist || ""} ${it.title || ""} ${it.file || ""}`);
-        return hay.includes(qNorm) || tokens.every((tok) => hay.includes(tok));
-      })
-      .map((it) => ({ ...it, source: "local", localUrl: it.url || it.localUrl || "" }));
-
-    if (localMatches.length > 0) {
-      renderSearchResults(resultsDiv, localMatches.slice(0, 12));
-    } else if (resultsDiv) {
-      resultsDiv.innerHTML = `<p class='guest-text-large'>No hay coincidencias para "${q}" entre las ${localCatalogCache.length} canciones locales.</p>`;
+    if (localCatalogCache.length > 0) {
+      renderLocalMatches(localCatalogCache);
+      // Refrescar en segundo plano sin bloquear la UI
+      refreshLocalCatalogInBackground();
+    } else {
+      if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
+      const updated = await refreshLocalCatalogInBackground();
+      renderLocalMatches(updated);
     }
     return;
   }
@@ -422,7 +459,7 @@ function selectSong(videoId, title, thumb, channelTitle = "", extra = {}) {
     thumb,
     channelTitle,
     source: extra.source || "youtube",
-    localUrl: extra.localUrl || "",
+    localUrl: String(extra.localUrl || "").replace(/^http:\/\//i, "https://"),
     file: extra.file || ""
   };
   document.getElementById("guest-search-panel")?.classList.add("hidden");

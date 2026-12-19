@@ -26,6 +26,18 @@ function isLocalSong(song) {
   return Boolean(song && (song.source === "local" || song.localUrl || song.file || String(song.videoId || "").startsWith("local_")));
 }
 
+function resolveSafeLocalUrl(song) {
+  const baseUrl = (typeof window.getLanServerUrl === "function" ? window.getLanServerUrl() : LAN_SERVER_URL).replace(/\/+$/, "");
+  let url = String((song && (song.localUrl || song.url)) || "").trim();
+  if (!url && song && song.file) {
+    url = `${baseUrl}/videos/${encodeURIComponent(song.file)}`;
+  }
+  if (/^http:\/\//i.test(url)) {
+    url = url.replace(/^http:\/\//i, "https://");
+  }
+  return url;
+}
+
 function ensureTvAudios() {
   if (!tvWaitAudio) {
     tvWaitAudio = new Audio("audio/espera.mp3");
@@ -214,7 +226,7 @@ function startCurrentVideo(song) {
     document.getElementById("tv-player")?.classList.add("hidden");
     const vid = getLocalVideoEl();
     if (vid) {
-      const url = song.localUrl || `${LAN_SERVER_URL}/videos/${encodeURIComponent(song.file || "")}`;
+      const url = resolveSafeLocalUrl(song);
       const mediaKey = `local:${url}`;
       vid.classList.remove("hidden");
       if (activeMediaKey !== mediaKey || vid.src !== url) {
@@ -224,10 +236,13 @@ function startCurrentVideo(song) {
       }
       vid.onplay = () => syncTvWaitMusic(false);
       vid.onended = () => handleSongEnded();
-      vid.onerror = () => {
+      vid.onerror = (err) => {
+        console.warn("Error reproduciendo video local:", url, err);
         if (vid.currentTime > 0.5) handleSongEnded();
       };
-      vid.play().catch(() => {});
+      vid.play().catch((err) => {
+        console.warn("Play automático bloqueado o fallido:", err);
+      });
     }
     return;
   }
@@ -380,7 +395,6 @@ function initTV() {
         : "<p style='opacity:0.65;'>La fila está vacía</p>";
     }
 
-    // Si hay canciones en la cola y no hay canción activa, alista la primera automáticamente (funciona igual en LAN y Cloud)
     if (tvUnlocked && !isTransitioning && !waitingForManualPlay && !currentSongMeta && entries.length > 0) {
       tvPrepareNext(false);
     }

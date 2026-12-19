@@ -1,7 +1,46 @@
 // Configuración central: Firebase Realtime Database, YouTube Data API v3 y Árbitro LAN/Cloud (100% MANUAL)
 
 const YOUTUBE_API_KEY = "AIzaSyAOhGMVHJXYoMtzozNw9c7lVZewl1F5zS4";
-const LAN_SERVER_URL = "https://10.144.249.234:8443";
+const DEFAULT_LAN_SERVER_URL = "https://10.144.249.234:8443";
+const LAN_URL_STORAGE_KEY = "karaoke_lan_server_url_v1";
+
+function normalizeLanUrl(rawUrl) {
+  let clean = String(rawUrl || "").trim().replace(/\/+$/, "");
+  if (!clean) return DEFAULT_LAN_SERVER_URL;
+  if (!/^https?:\/\//i.test(clean)) clean = "https://" + clean;
+  // Forzar HTTPS si la app está en GitHub Pages o usa el puerto Caddy 8443
+  if (/:8443(\/|$)/i.test(clean)) {
+    clean = clean.replace(/^http:\/\//i, "https://");
+  }
+  return clean;
+}
+
+function getLanServerUrl() {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    const fromQuery = p.get("lan");
+    if (fromQuery) {
+      const normalized = normalizeLanUrl(fromQuery);
+      localStorage.setItem(LAN_URL_STORAGE_KEY, normalized);
+      return normalized;
+    }
+    const saved = localStorage.getItem(LAN_URL_STORAGE_KEY);
+    if (saved) return normalizeLanUrl(saved);
+  } catch (e) {}
+  return normalizeLanUrl(DEFAULT_LAN_SERVER_URL);
+}
+
+let LAN_SERVER_URL = getLanServerUrl();
+
+function setLanServerUrl(nextUrl) {
+  LAN_SERVER_URL = normalizeLanUrl(nextUrl);
+  try { localStorage.setItem(LAN_URL_STORAGE_KEY, LAN_SERVER_URL); } catch (e) {}
+  return LAN_SERVER_URL;
+}
+
+window.getLanServerUrl = getLanServerUrl;
+window.setLanServerUrl = setLanServerUrl;
+
 const LAN_HEALTH_TIMEOUT_MS = 1800;
 const PROGRESS_PUSH_MIN_MS = 2500;
 const LAN_FAILURE_COOLDOWN_MS = 12000;
@@ -135,7 +174,7 @@ const KaraokeSync = (function () {
 
   function emitStatusIfChanged() {
     const st = getStatus();
-    const sig = `${st.manualMode}|${st.lanReachable}|${st.wanOnline}`;
+    const sig = `${st.manualMode}|${st.lanReachable}|${st.wanOnline}|${st.lanUrl}`;
     if (sig !== lastStatusSignature) {
       lastStatusSignature = sig;
       emit("karaoke/syncStatus", st);
