@@ -40,7 +40,7 @@ function encodeChannelKey(channelTitle) {
 }
 
 function encodeVideoKey(videoId) {
-  return String(videoId || "").trim().replace(/[.#$\[\]/]/g, "_");
+  return String(videoId || "").trim().replace(/[.#$\[\]]/g, "_");
 }
 
 blockedVideosSet = loadLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY);
@@ -336,8 +336,21 @@ async function searchYouTube() {
 
   if (status.soloLocalManual) {
     if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
-    const freshCatalog = await KaraokeSync.fetchLocalCatalog();
-    if (freshCatalog.length) localCatalogCache = freshCatalog;
+    try {
+      const res = await fetch(`${LAN_SERVER_URL}/catalog.json`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (Array.isArray(data.videos) ? data.videos : []);
+        if (list.length) localCatalogCache = list;
+      }
+    } catch (e) {}
+
+    if (!localCatalogCache.length) {
+      if (resultsDiv) {
+        resultsDiv.innerHTML = "<p class='guest-text-large'>No se pudo leer el catálogo local (0 canciones cargadas). Verifica que el PC siga activo en LAN.</p>";
+      }
+      return;
+    }
 
     const localMatches = localCatalogCache
       .filter((it) => {
@@ -349,7 +362,7 @@ async function searchYouTube() {
     if (localMatches.length > 0) {
       renderSearchResults(resultsDiv, localMatches.slice(0, 12));
     } else if (resultsDiv) {
-      resultsDiv.innerHTML = "<p class='guest-text-large'>No hay coincidencias en la librería local (YouTube está inhabilitado en Modo Solo local).</p>";
+      resultsDiv.innerHTML = `<p class='guest-text-large'>No hay coincidencias para "${q}" entre las ${localCatalogCache.length} canciones locales.</p>`;
     }
     return;
   }
@@ -435,7 +448,6 @@ function confirmSong() {
 
   const hadCurrent = Boolean(latestCurrentSong);
   if (!hadCurrent && Object.keys(latestQueueData || {}).length === 0) {
-    // Si no hay canción activa ni cola, se alista directo en TV haciendo el llamado (esperando Play)
     KaraokeSync.setCurrent(songToAssign);
     latestCurrentSong = songToAssign;
   } else {
