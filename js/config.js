@@ -4,6 +4,7 @@ const YOUTUBE_API_KEY = "AIzaSyAOhGMVHJXYoMtzozNw9c7lVZewl1F5zS4";
 const LAN_SERVER_URL = "http://192.168.1.12:8765";
 const LAN_HEALTH_TIMEOUT_MS = 1800;
 const LAN_HEALTH_POLL_MS = 5000;
+const SOLO_LOCAL_COOLDOWN_MS = 2500;
 
 const firebaseConfig = {
   apiKey: "AIzaSyCogxhMW9aVubE4VqE5ZzWQxrxF-vQrj3o",
@@ -54,6 +55,9 @@ const KaraokeSync = (function () {
   let lanReachable = false;
   let wanOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
   let soloLocalManual = false;
+  let lastSoloLocalChangeTs = 0;
+  let lastSoloLocalEmitted = null;
+  let lastStatusSignature = "";
   let transportMode = "cloud"; // "lan" | "cloud"
   let sseSource = null;
   let pollTimer = null;
@@ -84,11 +88,6 @@ const KaraokeSync = (function () {
     });
   }
 
-  function computeTransportMode() {
-    transportMode = lanReachable ? "lan" : "cloud";
-    emit("karaoke/syncStatus", getStatus());
-  }
-
   function getStatus() {
     return {
       lanUrl: LAN_SERVER_URL,
@@ -100,19 +99,57 @@ const KaraokeSync = (function () {
     };
   }
 
+  function computeTransportMode() {
+    transportMode = lanReachable ? "lan" : "cloud";
+    const status = getStatus();
+    const sig = `${status.lanReachable}|${status.wanOnline}|${status.soloLocalManual}|${status.transportMode}`;
+    if (sig !== lastStatusSignature) {
+      lastStatusSignature = sig;
+      emit("karaoke/syncStatus", status);
+    }
+  }
+
+  function setSoloLocalInternal(val, sourceTs = Date.now(), forceEmit = false) {
+    const boolVal = Boolean(val);
+    const changed = boolVal !== soloLocalManual || lastSoloLocalEmitted !== boolVal;
+    soloLocalManual = boolVal;
+    cache.settings.soloLocal = boolVal;
+    if (typeof sourceTs === "number" && sourceTs > lastSoloLocalChangeTs) {
+      lastSoloLocalChangeTs = sourceTs;
+    }
+    if (changed || forceEmit) {
+      lastSoloLocalEmitted = boolVal;
+      emit("karaoke/settings/soloLocal", boolVal);
+    }
+  }
+
   function applyLanSnapshot(state) {
     if (!state || typeof state !== "object") return;
+    const now = Date.now();
+    const inCooldown = now - lastSoloLocalChangeTs < SOLO_LOCAL_COOLDOWN_MS;
+    const remoteTs = typeof state.soloLocalUpdatedAt === "number" ? state.soloLocalUpdatedAt : 0;
+
     if (typeof state.soloLocal === "boolean") {
-      soloLocalManual = state.soloLocal;
-      cache.settings.soloLocal = state.soloLocal;
-      emit("karaoke/settings/soloLocal", soloLocalManual);
+      const canAcceptRemote =
+        (!inCooldown && state.soloLocal !== soloLocalManual) ||
+        (remoteTs > lastSoloLocalChangeTs && state.soloLocal !== soloLocalManual);
+      if (canAcceptRemote) {
+        setSoloLocalInternal(state.soloLocal, remoteTs || now);
+      }
     }
+
     if (state.settings && typeof state.settings === "object") {
-      cache.settings = { ...cache.settings, ...state.settings };
+      const nextSettings = { ...cache.settings, ...state.settings };
       Object.entries(state.settings).forEach(([k, v]) => {
-        emit(`karaoke/settings/${k}`, v);
+        if (k === "soloLocal") return;
+        if (cache.settings[k] !== v) {
+          cache.settings[k] = v;
+          emit(`karaoke/settings/${k}`, v);
+        }
       });
+      cache.settings = nextSettings;
     }
+
     if ("current" in state) {
       cache.current = state.current || null;
       emit("karaoke/current", cache.current);
@@ -228,6 +265,7 @@ const KaraokeSync = (function () {
           ...partial,
           transportMode,
           soloLocal: soloLocalManual,
+          soloLocalUpdatedAt: lastSoloLocalChangeTs,
           wanOnline
         })
       });
@@ -258,9 +296,13 @@ const KaraokeSync = (function () {
       db.ref(p).on("value", (snap) => {
         const val = snap.val();
         if (p === "karaoke/settings/soloLocal" && typeof val === "boolean") {
-          soloLocalManual = val;
-          cache.settings.soloLocal = val;
-          pushLanState({ soloLocal: val });
+          const inCooldown = Date.now() - lastSoloLocalChangeTs < SOLO_LOCAL_COOLDOWN_MS;
+          if (inCooldown || val === soloLocalManual) {
+            return;
+          }
+          setSoloLocalInternal(val, Date.now());
+          computeTransportMode();
+          return;
         }
         emit(p, val);
       });
@@ -275,12 +317,16 @@ const KaraokeSync = (function () {
   }
 
   async function setSoloLocal(enabled) {
-    soloLocalManual = Boolean(enabled);
-    cache.settings.soloLocal = soloLocalManual;
+    const nextVal = Boolean(enabled);
+    if (nextVal === soloLocalManual && Date.now() - lastSoloLocalChangeTs < 400) {
+      return;
+    }
+    const ts = Date.now();
+    setSoloLocalInternal(nextVal, ts, true);
     computeTransportMode();
-    await pushLanState({ soloLocal: soloLocalManual });
+    await pushLanState({ soloLocal: nextVal, soloLocalUpdatedAt: ts });
     if (HAS_FIREBASE && wanOnline) {
-      db.ref("karaoke/settings/soloLocal").set(soloLocalManual).catch(() => {});
+      db.ref("karaoke/settings/soloLocal").set(nextVal).catch(() => {});
     }
   }
 

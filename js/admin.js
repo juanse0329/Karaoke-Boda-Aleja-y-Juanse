@@ -3,6 +3,7 @@ let isSeeking = false;
 let waitAudioRemoteOn = true;
 let applauseAudioRemoteOn = true;
 let soloLocalOn = false;
+let lastSoloLocalUiTs = 0;
 
 function formatTime(sec) {
   const total = Math.max(0, Math.floor(Number(sec) || 0));
@@ -42,9 +43,15 @@ function initAdminAudioControls() {
   });
 
   KaraokeSync.on("karaoke/settings/soloLocal", (snap) => {
-    soloLocalOn = snap.val() === true;
+    const nextVal = snap.val() === true;
+    if (Date.now() - lastSoloLocalUiTs < 1200 && nextVal !== soloLocalOn) {
+      return;
+    }
+    soloLocalOn = nextVal;
     const toggle = document.getElementById("admin-solo-local-toggle");
-    if (toggle) toggle.checked = soloLocalOn;
+    if (toggle && toggle.checked !== soloLocalOn) {
+      toggle.checked = soloLocalOn;
+    }
   });
 
   KaraokeSync.on("karaoke/syncStatus", (snap) => {
@@ -53,7 +60,11 @@ function initAdminAudioControls() {
 }
 
 function toggleSoloLocal() {
-  KaraokeSync.setSoloLocal(!soloLocalOn);
+  lastSoloLocalUiTs = Date.now();
+  soloLocalOn = !soloLocalOn;
+  const toggle = document.getElementById("admin-solo-local-toggle");
+  if (toggle) toggle.checked = soloLocalOn;
+  KaraokeSync.setSoloLocal(soloLocalOn);
 }
 
 function toggleWaitAudio() {
@@ -81,7 +92,11 @@ function initAdmin() {
   const soloToggle = document.getElementById("admin-solo-local-toggle");
   if (soloToggle && !soloToggle.dataset.bound) {
     soloToggle.dataset.bound = "true";
-    soloToggle.addEventListener("change", (e) => KaraokeSync.setSoloLocal(e.target.checked));
+    soloToggle.addEventListener("change", (e) => {
+      lastSoloLocalUiTs = Date.now();
+      soloLocalOn = Boolean(e.target.checked);
+      KaraokeSync.setSoloLocal(soloLocalOn);
+    });
   }
 
   db.ref("karaoke/current").once("value").then((curSnap) => {
@@ -94,7 +109,10 @@ function initAdmin() {
   const autoToggle = document.getElementById("admin-autostart-toggle");
   if (autoToggle && !autoToggle.dataset.bound) {
     autoToggle.dataset.bound = "true";
-    KaraokeSync.on("karaoke/settings/autoStart", (snap) => { autoToggle.checked = snap.val() === true; });
+    KaraokeSync.on("karaoke/settings/autoStart", (snap) => {
+      const val = snap.val() === true;
+      if (autoToggle.checked !== val) autoToggle.checked = val;
+    });
     autoToggle.addEventListener("change", (e) => KaraokeSync.setSetting("autoStart", e.target.checked));
   }
 
