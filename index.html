@@ -252,6 +252,20 @@
     </div>
 
     <div class="card">
+      <p class="card-label">Audios en TV (espera y aplausos)</p>
+      <div class="admin-controls" style="grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+        <button type="button" id="btn-admin-wait-audio" class="btn-outline" onclick="toggleWaitAudio()">🎵 Espera (TV): ON</button>
+        <button type="button" id="btn-admin-applause-audio" class="btn-outline" onclick="toggleApplauseAudio()">👏 Aplausos (TV): ON</button>
+      </div>
+      <button type="button" class="btn-secondary btn-block" style="margin-bottom:10px;" onclick="triggerApplauseAudio()">👏 Lanzar aplausos en TV ahora</button>
+      <div class="volume-row">
+        <span style="font-size:0.85rem;">Vol. audios</span>
+        <input type="range" id="admin-audio-volume" min="0" max="100" value="60" oninput="setAudioVolume(this.value)">
+        <span id="admin-audio-volume-val">60%</span>
+      </div>
+    </div>
+
+    <div class="card">
       <p class="card-label">Agregar canción manual (Link de YouTube)</p>
       <input type="text" id="admin-add-singer" placeholder="Nombre de quien canta" style="margin-bottom:8px;">
       <input type="text" id="admin-add-title" placeholder="Título de la canción" style="margin-bottom:8px;">
