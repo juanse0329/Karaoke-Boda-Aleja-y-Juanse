@@ -174,6 +174,7 @@ function showTvScreen(screen) {
 }
 
 function startCurrentVideo(song) {
+  if (!song || !song.videoId) return;
   currentSongMeta = song;
   pendingSong = song;
   waitingForManualPlay = false;
@@ -184,13 +185,37 @@ function startCurrentVideo(song) {
 }
 
 function showNextUpAndWait(song) {
+  if (!song) return;
   currentSongMeta = song;
   pendingSong = song;
   waitingForManualPlay = true;
-  document.getElementById("tv-next-singer").innerText = song.singer;
-  document.getElementById("tv-next-song-title").innerText = song.title;
+  const singerEl = document.getElementById("tv-next-singer");
+  const titleEl = document.getElementById("tv-next-song-title");
+  if (singerEl) singerEl.innerText = song.singer || "Siguiente cantante";
+  if (titleEl) titleEl.innerText = song.title || "";
   try { tvPlayer?.stopVideo?.(); } catch (e) {}
   showTvScreen("next");
+}
+
+function tvPrepareNext(autoPlayIfReady = false) {
+  if (typeof db === "undefined") return;
+  db.ref("karaoke/queue").once("value").then((snap) => {
+    const data = snap.val();
+    if (!data) {
+      db.ref("karaoke/current").set(null);
+      showTvScreen("idle");
+      return;
+    }
+    const entries = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+    const [firstKey, nextSong] = entries[0];
+    db.ref("karaoke/current").set(nextSong);
+    db.ref("karaoke/queue/" + firstKey).remove();
+    if (autoPlayIfReady || autoStartEnabled) {
+      startCurrentVideo(nextSong);
+    } else {
+      showNextUpAndWait(nextSong);
+    }
+  }).catch(() => {});
 }
 
 function startTvProgressLoop() {
@@ -234,7 +259,7 @@ function initTV() {
           if (autoStartEnabled) startCurrentVideo(cur);
           else showNextUpAndWait(cur);
         } else {
-          showTvScreen("idle");
+          tvPrepareNext(false);
         }
       }).catch(() => showTvScreen("idle"));
     });
@@ -277,7 +302,14 @@ function initTV() {
     if (qDiv) {
       qDiv.innerHTML = items.length
         ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${it.singer}</strong><br>${it.title}</div>`).join("")
-        : "<p style=\x27opacity:0.65;\x27>La fila está vacía</p>";
+        : "<p style='opacity:0.65;'>La fila está vacía</p>";
+    }
+
+    // Si hay canciones en la cola y no hay canción activa, alista la primera automáticamente
+    if (tvUnlocked && !isTransitioning && !waitingForManualPlay && items.length > 0) {
+      db.ref("karaoke/current").once("value").then((curSnap) => {
+        if (!curSnap.val()) tvPrepareNext(false);
+      });
     }
   });
 
@@ -286,12 +318,15 @@ function initTV() {
     const nowEl = document.getElementById("tv-now-playing");
     if (!cur) {
       currentSongMeta = null;
+      pendingSong = null;
+      waitingForManualPlay = false;
       if (nowEl) nowEl.innerText = "Esperando canción...";
       db.ref("karaoke/progress").set(null).catch(() => {});
       if (!isTransitioning) showTvScreen("idle");
       return;
     }
     currentSongMeta = cur;
+    pendingSong = cur;
     if (nowEl) nowEl.innerHTML = `<strong>${cur.singer}</strong><br>${cur.title}`;
     if (tvUnlocked && !isTransitioning) {
       if (autoStartEnabled) startCurrentVideo(cur);
@@ -304,11 +339,23 @@ function initTV() {
     if (!cmd || !tvUnlocked) return;
     if (cmd.action === "play") {
       syncTvWaitMusic(false);
-      if (waitingForManualPlay && pendingSong) startCurrentVideo(pendingSong);
-      else tvPlayer?.playVideo?.();
+      if (waitingForManualPlay && pendingSong) {
+        startCurrentVideo(pendingSong);
+      } else if (pendingSong) {
+        showTvScreen("player");
+        ensureTvPlayer(() => {
+          if (typeof tvPlayer.playVideo === "function") tvPlayer.playVideo();
+          else tvPlayer.loadVideoById(pendingSong.videoId);
+        });
+      } else {
+        // Respaldo: si no había canción en current, saca la primera de la cola y la reproduce
+        tvPrepareNext(true);
+      }
     }
     if (cmd.action === "pause") tvPlayer?.pauseVideo?.();
     if (cmd.action === "seek" && typeof cmd.value === "number") tvPlayer?.seekTo?.(cmd.value, true);
+    if (cmd.action === "rewind" && tvPlayer?.seekTo) tvPlayer.seekTo(Math.max(0, (tvPlayer.getCurrentTime?.() || 0) - 10), true);
+    if (cmd.action === "forward" && tvPlayer?.seekTo) tvPlayer.seekTo((tvPlayer.getCurrentTime?.() || 0) + 10, true);
     if (cmd.action === "volume") tvPlayer?.setVolume?.(cmd.value);
     if (cmd.action === "mute") cmd.value ? tvPlayer?.mute?.() : tvPlayer?.unMute?.();
     if (cmd.action === "stopNext") handleSongEnded();
@@ -316,6 +363,7 @@ function initTV() {
       isTransitioning = false;
       waitingForManualPlay = false;
       currentSongMeta = null;
+      pendingSong = null;
       try { tvPlayer?.stopVideo?.(); } catch (e) {}
       showTvScreen("idle");
     }
@@ -338,6 +386,9 @@ function handleSongEnded() {
         const data = qSnap.val();
         if (!data) {
           isTransitioning = false;
+          currentSongMeta = null;
+          pendingSong = null;
+          waitingForManualPlay = false;
           db.ref("karaoke/current").set(null);
           showTvScreen("idle");
           return;
