@@ -125,7 +125,7 @@
       </div>
       <div class="tablet-idle-actions">
         <button type="button" id="btn-tablet-go-search" class="btn-primary btn-lg">🔍 Buscar canción</button>
-        <button type="button" id="btn-tablet-fullscreen" class="btn-outline fs-btn">⛶ Pantalla completa</button>
+        <button type="button" id="btn-tablet-fullscreen" type="button" class="btn-outline fs-btn">⛶ Pantalla completa</button>
       </div>
     </div>
 
@@ -284,10 +284,9 @@
     </div>
   </section>
 
-  <!-- ================= VISTA 4: TELEPROMPTER ================= -->
+  <!-- ================= VISTA 4: TELEPROMPTER (ESPEJO SIN AUDIO) ================= -->
   <section id="view-teleprompter" class="hidden">
     <div id="tp-player-container">
-      <div id="tp-player"></div>
       <div id="tp-watermark" class="hidden">A &amp; J</div>
 
       <div id="tp-idle" class="tv-overlay-screen">
@@ -295,9 +294,20 @@
         <h1 class="karaoke-hero-tv">Teleprompter</h1>
         <p class="tv-invite-text">Esperando que inicie la canción en el TV principal...</p>
         <div class="tv-idle-actions">
-          <button id="btn-tp-start-audio" type="button" class="btn-primary btn-lg">▶ Activar Pantalla y Audio</button>
+          <button id="btn-tp-start-audio" type="button" class="btn-primary btn-lg">⛶ Activar espejo en pantalla completa</button>
           <button id="btn-tp-fullscreen" type="button" class="btn-outline fs-btn">⛶ Pantalla completa</button>
         </div>
+      </div>
+
+      <div id="tp-live" class="tv-overlay-screen hidden">
+        <img id="tp-live-thumb" src="" alt="" style="max-width:420px;width:85%;border-radius:18px;margin-bottom:16px;" />
+        <p id="tp-live-status" class="subtitle-top tv-sub">En vivo en TV (sin audio)</p>
+        <h2 id="tp-live-singer" class="tv-title"></h2>
+        <p id="tp-live-title" class="tv-next-song"></p>
+        <div style="width:min(520px,85%);height:8px;background:rgba(255,255,255,0.22);border-radius:999px;overflow:hidden;margin-top:12px;">
+          <div id="tp-progress-fill" style="height:100%;width:0%;background:var(--accent,#c5a880);"></div>
+        </div>
+        <p id="tp-progress-time" style="margin-top:8px;opacity:0.85;"></p>
       </div>
 
       <div id="tp-congrats" class="tv-overlay-screen hidden">
@@ -548,28 +558,5 @@
       });
     })();
   </script>
-<script>
-  document.addEventListener("click", (e) => {
-    const goBtn = e.target.closest("#btn-tablet-go-search");
-    if (goBtn) {
-      e.preventDefault();
-      document.getElementById("tablet-idle")?.classList.add("hidden");
-      document.getElementById("tablet-active")?.classList.remove("hidden");
-      if (typeof resetGuestSearch === "function") resetGuestSearch();
-      if (typeof resetInactivityTimer === "function") resetInactivityTimer();
-    }
-
-    const backBtn = e.target.closest("#btn-tablet-back-home");
-    if (backBtn) {
-      e.preventDefault();
-      if (typeof goToHomeView === "function") {
-        goToHomeView();
-      } else {
-        document.getElementById("tablet-active")?.classList.add("hidden");
-        document.getElementById("tablet-idle")?.classList.remove("hidden");
-      }
-    }
-  });
-</script>
 </body>
 </html>
