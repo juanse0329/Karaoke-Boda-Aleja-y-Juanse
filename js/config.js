@@ -1,10 +1,9 @@
-// Configuración central: Firebase Realtime Database, YouTube Data API v3 y Árbitro LAN/Cloud
+// Configuración central: Firebase Realtime Database, YouTube Data API v3 y Árbitro LAN/Cloud (100% MANUAL)
 
 const YOUTUBE_API_KEY = "AIzaSyAOhGMVHJXYoMtzozNw9c7lVZewl1F5zS4";
 const LAN_SERVER_URL = "http://192.168.1.12:8765";
 const LAN_HEALTH_TIMEOUT_MS = 1800;
-const LAN_HEALTH_POLL_MS = 5000;
-const SOLO_LOCAL_COOLDOWN_MS = 2500;
+const PROGRESS_PUSH_MIN_MS = 1200;
 
 const firebaseConfig = {
   apiKey: "AIzaSyCogxhMW9aVubE4VqE5ZzWQxrxF-vQrj3o",
@@ -49,19 +48,47 @@ const currentRef = db.ref("karaoke/current");
 const commandRef = db.ref("karaoke/command");
 const settingsRef = db.ref("karaoke/settings");
 
-// Árbitro de sincronización LAN + Firebase
+function normalizeMediaText(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\.(mp4|webm|m4v|mov|mkv)$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+window.normalizeMediaText = normalizeMediaText;
+
+// Árbitro 100% MANUAL: "cloud" (Híbrido/Nube) | "lan" (Solo LAN)
 const KaraokeSync = (function () {
   const listeners = new Map();
+  const MODE_STORAGE_KEY = "karaoke_manual_mode_v1";
+
+  let manualMode = (() => {
+    try {
+      const saved = localStorage.getItem(MODE_STORAGE_KEY);
+      return saved === "lan" ? "lan" : "cloud";
+    } catch (e) {
+      return "cloud";
+    }
+  })();
+
   let lanReachable = false;
   let wanOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
-  let soloLocalManual = false;
-  let lastSoloLocalChangeTs = 0;
-  let lastSoloLocalEmitted = null;
-  let lastStatusSignature = "";
-  let transportMode = "cloud"; // "lan" | "cloud"
+  let soloLocalManual = manualMode === "lan";
+
+  let healthInFlight = null;
   let sseSource = null;
-  let pollTimer = null;
+  let sseReconnectTimer = null;
+  let sseBackoffMs = 2500;
+  let sseConnecting = false;
+
+  let lastProgressPushTs = 0;
   let lastCmdTs = 0;
+  let lastStatusSignature = "";
+  let started = false;
 
   const cache = {
     current: null,
@@ -73,7 +100,7 @@ const KaraokeSync = (function () {
       waitAudio: true,
       applauseAudio: true,
       audioVolume: 60,
-      soloLocal: false
+      soloLocal: manualMode === "lan"
     },
     command: null,
     audioCommand: null
@@ -91,100 +118,71 @@ const KaraokeSync = (function () {
   function getStatus() {
     return {
       lanUrl: LAN_SERVER_URL,
+      manualMode, // "cloud" | "lan"
       lanReachable,
       wanOnline,
-      soloLocalManual,
-      effectiveSoloLocal: soloLocalManual || !wanOnline,
-      transportMode
+      soloLocalManual: manualMode === "lan",
+      effectiveSoloLocal: manualMode === "lan",
+      transportMode: manualMode
     };
   }
 
-  function computeTransportMode() {
-    transportMode = lanReachable ? "lan" : "cloud";
-    const status = getStatus();
-    const sig = `${status.lanReachable}|${status.wanOnline}|${status.soloLocalManual}|${status.transportMode}`;
+  function emitStatusIfChanged() {
+    const st = getStatus();
+    const sig = `${st.manualMode}|${st.lanReachable}|${st.wanOnline}`;
     if (sig !== lastStatusSignature) {
       lastStatusSignature = sig;
-      emit("karaoke/syncStatus", status);
+      emit("karaoke/syncStatus", st);
     }
   }
 
-  function setSoloLocalInternal(val, sourceTs = Date.now(), forceEmit = false) {
-    const boolVal = Boolean(val);
-    const changed = boolVal !== soloLocalManual || lastSoloLocalEmitted !== boolVal;
-    soloLocalManual = boolVal;
-    cache.settings.soloLocal = boolVal;
-    if (typeof sourceTs === "number" && sourceTs > lastSoloLocalChangeTs) {
-      lastSoloLocalChangeTs = sourceTs;
+  function closeSSE() {
+    if (sseReconnectTimer) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = null;
     }
-    if (changed || forceEmit) {
-      lastSoloLocalEmitted = boolVal;
-      emit("karaoke/settings/soloLocal", boolVal);
+    if (sseSource) {
+      try { sseSource.close(); } catch (e) {}
+      sseSource = null;
     }
+    sseConnecting = false;
   }
 
-  function applyLanSnapshot(state) {
-    if (!state || typeof state !== "object") return;
-    const now = Date.now();
-    const inCooldown = now - lastSoloLocalChangeTs < SOLO_LOCAL_COOLDOWN_MS;
-    const remoteTs = typeof state.soloLocalUpdatedAt === "number" ? state.soloLocalUpdatedAt : 0;
-
-    if (typeof state.soloLocal === "boolean") {
-      const canAcceptRemote =
-        (!inCooldown && state.soloLocal !== soloLocalManual) ||
-        (remoteTs > lastSoloLocalChangeTs && state.soloLocal !== soloLocalManual);
-      if (canAcceptRemote) {
-        setSoloLocalInternal(state.soloLocal, remoteTs || now);
-      }
-    }
-
-    if (state.settings && typeof state.settings === "object") {
-      const nextSettings = { ...cache.settings, ...state.settings };
-      Object.entries(state.settings).forEach(([k, v]) => {
-        if (k === "soloLocal") return;
-        if (cache.settings[k] !== v) {
-          cache.settings[k] = v;
-          emit(`karaoke/settings/${k}`, v);
-        }
-      });
-      cache.settings = nextSettings;
-    }
-
-    if ("current" in state) {
-      cache.current = state.current || null;
-      emit("karaoke/current", cache.current);
-    }
-    if ("queue" in state) {
-      cache.queue = state.queue && typeof state.queue === "object" ? state.queue : {};
-      emit("karaoke/queue", cache.queue);
-    }
-    if ("history" in state) {
-      cache.history = state.history && typeof state.history === "object" ? state.history : {};
-      emit("karaoke/history", cache.history);
-    }
-    if ("progress" in state) {
-      cache.progress = state.progress || null;
-      emit("karaoke/progress", cache.progress);
-    }
-    if (state.lastCommand && state.lastCommand.ts && state.lastCommand.ts > lastCmdTs) {
-      lastCmdTs = state.lastCommand.ts;
-      cache.command = state.lastCommand;
-      emit("karaoke/command", state.lastCommand);
-    }
-    computeTransportMode();
+  function scheduleSSEReconnect() {
+    if (manualMode !== "lan") return;
+    if (sseReconnectTimer) return;
+    const wait = sseBackoffMs;
+    sseBackoffMs = Math.min(20000, Math.round(sseBackoffMs * 1.8));
+    sseReconnectTimer = setTimeout(() => {
+      sseReconnectTimer = null;
+      connectSSE();
+    }, wait);
   }
 
   function connectSSE() {
+    if (manualMode !== "lan") return;
     if (typeof EventSource === "undefined") return;
-    if (sseSource) return;
+    if (sseSource || sseConnecting) return;
+
+    sseConnecting = true;
     try {
-      sseSource = new EventSource(`${LAN_SERVER_URL}/api/events`);
-      sseSource.addEventListener("state", (ev) => {
+      const es = new EventSource(`${LAN_SERVER_URL}/api/events`);
+      sseSource = es;
+
+      es.onopen = () => {
+        sseConnecting = false;
+        sseBackoffMs = 2500;
+        lanReachable = true;
+        emitStatusIfChanged();
+      };
+
+      es.addEventListener("state", (ev) => {
         try {
-          applyLanSnapshot(JSON.parse(ev.data));
+          applyLanSnapshot(JSON.parse(ev.data), true);
         } catch (e) {}
       });
-      sseSource.addEventListener("command", (ev) => {
+
+      es.addEventListener("command", (ev) => {
         try {
           const cmd = JSON.parse(ev.data);
           if (cmd && cmd.ts && cmd.ts > lastCmdTs) {
@@ -194,85 +192,117 @@ const KaraokeSync = (function () {
           }
         } catch (e) {}
       });
-      sseSource.onerror = () => {
-        try { sseSource.close(); } catch (e) {}
-        sseSource = null;
+
+      es.onerror = () => {
+        sseConnecting = false;
+        try { es.close(); } catch (e) {}
+        if (sseSource === es) sseSource = null;
+        lanReachable = false;
+        emitStatusIfChanged();
+        scheduleSSEReconnect();
       };
     } catch (e) {
+      sseConnecting = false;
       sseSource = null;
+      scheduleSSEReconnect();
+    }
+  }
+
+  function applyLanSnapshot(state, fromSSE = false) {
+    if (!state || typeof state !== "object") return;
+
+    if (state.settings && typeof state.settings === "object") {
+      Object.entries(state.settings).forEach(([k, v]) => {
+        if (k === "soloLocal") return;
+        if (cache.settings[k] !== v) {
+          cache.settings[k] = v;
+          emit(`karaoke/settings/${k}`, v);
+        }
+      });
+    }
+
+    if ("current" in state) {
+      const nextCur = state.current || null;
+      const prevId = cache.current ? (cache.current.videoId || cache.current.localUrl || cache.current.file || "") : "";
+      const nextId = nextCur ? (nextCur.videoId || nextCur.localUrl || nextCur.file || "") : "";
+      cache.current = nextCur;
+      if (!fromSSE || prevId !== nextId || !nextCur) {
+        emit("karaoke/current", cache.current);
+      }
+    }
+
+    if ("queue" in state) {
+      cache.queue = state.queue && typeof state.queue === "object" ? state.queue : {};
+      emit("karaoke/queue", cache.queue);
+    }
+
+    if ("history" in state) {
+      cache.history = state.history && typeof state.history === "object" ? state.history : {};
+      emit("karaoke/history", cache.history);
+    }
+
+    if ("progress" in state) {
+      cache.progress = state.progress || null;
+      emit("karaoke/progress", cache.progress);
+    }
+
+    if (state.lastCommand && state.lastCommand.ts && state.lastCommand.ts > lastCmdTs) {
+      lastCmdTs = state.lastCommand.ts;
+      cache.command = state.lastCommand;
+      emit("karaoke/command", state.lastCommand);
     }
   }
 
   async function checkLanHealth() {
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const t = ctrl ? setTimeout(() => ctrl.abort(), LAN_HEALTH_TIMEOUT_MS) : null;
-    try {
-      const res = await fetch(`${LAN_SERVER_URL}/health`, {
-        cache: "no-store",
-        signal: ctrl ? ctrl.signal : undefined
-      });
-      if (t) clearTimeout(t);
-      const ok = res.ok;
-      if (ok && !lanReachable) {
-        lanReachable = true;
-        connectSSE();
-        try {
-          const stRes = await fetch(`${LAN_SERVER_URL}/api/state`, { cache: "no-store" });
-          if (stRes.ok) applyLanSnapshot(await stRes.json());
-        } catch (e) {}
-      } else {
-        lanReachable = ok;
+    if (healthInFlight) return healthInFlight;
+    healthInFlight = (async () => {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), LAN_HEALTH_TIMEOUT_MS) : null;
+      try {
+        const res = await fetch(`${LAN_SERVER_URL}/health`, {
+          cache: "no-store",
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        if (t) clearTimeout(t);
+        lanReachable = Boolean(res && res.ok);
+        if (lanReachable && manualMode === "lan") {
+          connectSSE();
+        }
+      } catch (e) {
+        if (t) clearTimeout(t);
+        lanReachable = false;
       }
-    } catch (e) {
-      if (t) clearTimeout(t);
-      lanReachable = false;
-    }
-    computeTransportMode();
-    return lanReachable;
-  }
-
-  async function checkWanHealth() {
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      wanOnline = false;
-      computeTransportMode();
-      return false;
-    }
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const t = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
-    try {
-      await fetch("https://www.gstatic.com/generate_204", {
-        mode: "no-cors",
-        cache: "no-store",
-        signal: ctrl ? ctrl.signal : undefined
-      });
-      if (t) clearTimeout(t);
-      wanOnline = true;
-    } catch (e) {
-      if (t) clearTimeout(t);
-      wanOnline = false;
-    }
-    computeTransportMode();
-    return wanOnline;
+      emitStatusIfChanged();
+      return lanReachable;
+    })().finally(() => {
+      healthInFlight = null;
+    });
+    return healthInFlight;
   }
 
   async function pushLanState(partial) {
-    if (!lanReachable) return false;
+    if (manualMode !== "lan" || !lanReachable) return false;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
     try {
       const res = await fetch(`${LAN_SERVER_URL}/api/state`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ctrl ? ctrl.signal : undefined,
         body: JSON.stringify({
           ...partial,
-          transportMode,
-          soloLocal: soloLocalManual,
-          soloLocalUpdatedAt: lastSoloLocalChangeTs,
+          transportMode: "lan",
+          soloLocal: true,
           wanOnline
         })
       });
+      if (t) clearTimeout(t);
       return res.ok;
     } catch (e) {
+      if (t) clearTimeout(t);
       lanReachable = false;
-      computeTransportMode();
+      emitStatusIfChanged();
+      scheduleSSEReconnect();
       return false;
     }
   }
@@ -289,22 +319,12 @@ const KaraokeSync = (function () {
       "karaoke/settings/autoStart",
       "karaoke/settings/waitAudio",
       "karaoke/settings/applauseAudio",
-      "karaoke/settings/audioVolume",
-      "karaoke/settings/soloLocal"
+      "karaoke/settings/audioVolume"
     ];
     paths.forEach((p) => {
       db.ref(p).on("value", (snap) => {
-        const val = snap.val();
-        if (p === "karaoke/settings/soloLocal" && typeof val === "boolean") {
-          const inCooldown = Date.now() - lastSoloLocalChangeTs < SOLO_LOCAL_COOLDOWN_MS;
-          if (inCooldown || val === soloLocalManual) {
-            return;
-          }
-          setSoloLocalInternal(val, Date.now());
-          computeTransportMode();
-          return;
-        }
-        emit(p, val);
+        if (manualMode === "lan") return; // Modo LAN estrictamente aislado de nube
+        emit(p, snap.val());
       });
     });
   }
@@ -313,49 +333,81 @@ const KaraokeSync = (function () {
     if (!listeners.has(path)) listeners.set(path, new Set());
     listeners.get(path).add(cb);
     if (path === "karaoke/syncStatus") cb({ val: () => getStatus() });
-    if (path === "karaoke/settings/soloLocal") cb({ val: () => soloLocalManual });
+    if (path === "karaoke/settings/soloLocal") cb({ val: () => manualMode === "lan" });
+  }
+
+  // Cambio ESTRICTAMENTE MANUAL (nunca automático)
+  async function setMode(nextMode) {
+    const mode = nextMode === "lan" ? "lan" : "cloud";
+    manualMode = mode;
+    soloLocalManual = mode === "lan";
+    cache.settings.soloLocal = soloLocalManual;
+    try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch (e) {}
+
+    if (mode === "lan") {
+      await checkLanHealth();
+      connectSSE();
+      if (lanReachable) {
+        try {
+          const stRes = await fetch(`${LAN_SERVER_URL}/api/state`, { cache: "no-store" });
+          if (stRes.ok) applyLanSnapshot(await stRes.json(), false);
+        } catch (e) {}
+      }
+    } else {
+      closeSSE();
+      if (HAS_FIREBASE) {
+        db.ref("karaoke").once("value").then((snap) => {
+          const data = snap.val();
+          if (!data) return;
+          if ("current" in data) emit("karaoke/current", data.current || null);
+          if ("queue" in data) emit("karaoke/queue", data.queue || {});
+          if ("history" in data) emit("karaoke/history", data.history || {});
+          if ("progress" in data) emit("karaoke/progress", data.progress || null);
+          if (data.settings) {
+            Object.entries(data.settings).forEach(([k, v]) => emit(`karaoke/settings/${k}`, v));
+          }
+        }).catch(() => {});
+      }
+    }
+
+    emit("karaoke/settings/soloLocal", soloLocalManual);
+    emitStatusIfChanged();
+    return getStatus();
   }
 
   async function setSoloLocal(enabled) {
-    const nextVal = Boolean(enabled);
-    if (nextVal === soloLocalManual && Date.now() - lastSoloLocalChangeTs < 400) {
-      return;
-    }
-    const ts = Date.now();
-    setSoloLocalInternal(nextVal, ts, true);
-    computeTransportMode();
-    await pushLanState({ soloLocal: nextVal, soloLocalUpdatedAt: ts });
-    if (HAS_FIREBASE && wanOnline) {
-      db.ref("karaoke/settings/soloLocal").set(nextVal).catch(() => {});
-    }
+    return setMode(enabled ? "lan" : "cloud");
   }
 
   async function setCurrent(song) {
     cache.current = song || null;
     emit("karaoke/current", cache.current);
-    await pushLanState({ current: cache.current });
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref("karaoke/current").set(cache.current).catch(() => {});
+    if (manualMode === "lan") {
+      await pushLanState({ current: cache.current });
+      return;
     }
+    if (HAS_FIREBASE) return db.ref("karaoke/current").set(cache.current).catch(() => {});
   }
 
   async function setQueue(queueObj) {
     cache.queue = queueObj || {};
     emit("karaoke/queue", cache.queue);
-    await pushLanState({ queue: cache.queue });
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref("karaoke/queue").set(cache.queue).catch(() => {});
+    if (manualMode === "lan") {
+      await pushLanState({ queue: cache.queue });
+      return;
     }
+    if (HAS_FIREBASE) return db.ref("karaoke/queue").set(cache.queue).catch(() => {});
   }
 
   async function pushQueueItem(item) {
     const key = "q_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
     cache.queue = { ...(cache.queue || {}), [key]: item };
     emit("karaoke/queue", cache.queue);
-    await pushLanState({ queue: cache.queue });
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref("karaoke/queue").push(item).catch(() => {});
+    if (manualMode === "lan") {
+      await pushLanState({ queue: cache.queue });
+      return;
     }
+    if (HAS_FIREBASE) return db.ref("karaoke/queue").push(item).catch(() => {});
   }
 
   async function removeQueueItem(key) {
@@ -363,38 +415,45 @@ const KaraokeSync = (function () {
     delete next[key];
     cache.queue = next;
     emit("karaoke/queue", cache.queue);
-    await pushLanState({ queue: cache.queue });
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref("karaoke/queue/" + key).remove().catch(() => {});
+    if (manualMode === "lan") {
+      await pushLanState({ queue: cache.queue });
+      return;
     }
+    if (HAS_FIREBASE) return db.ref("karaoke/queue/" + key).remove().catch(() => {});
   }
 
   async function pushHistoryItem(item) {
     const key = "h_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
     cache.history = { ...(cache.history || {}), [key]: item };
     emit("karaoke/history", cache.history);
-    await pushLanState({ history: cache.history });
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref("karaoke/history").push(item).catch(() => {});
+    if (manualMode === "lan") {
+      await pushLanState({ history: cache.history });
+      return;
     }
+    if (HAS_FIREBASE) return db.ref("karaoke/history").push(item).catch(() => {});
   }
 
   async function setProgress(prog) {
     cache.progress = prog || null;
     emit("karaoke/progress", cache.progress);
-    await pushLanState({ progress: cache.progress });
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref("karaoke/progress").set(cache.progress).catch(() => {});
+    const now = Date.now();
+    if (prog && now - lastProgressPushTs < PROGRESS_PUSH_MIN_MS) return;
+    lastProgressPushTs = now;
+    if (manualMode === "lan") {
+      await pushLanState({ progress: cache.progress });
+      return;
     }
+    if (HAS_FIREBASE) return db.ref("karaoke/progress").set(cache.progress).catch(() => {});
   }
 
   async function setSetting(key, val) {
     cache.settings[key] = val;
     emit(`karaoke/settings/${key}`, val);
-    await pushLanState({ settings: { [key]: val } });
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref(`karaoke/settings/${key}`).set(val).catch(() => {});
+    if (manualMode === "lan") {
+      await pushLanState({ settings: { [key]: val } });
+      return;
     }
+    if (HAS_FIREBASE) return db.ref(`karaoke/settings/${key}`).set(val).catch(() => {});
   }
 
   async function sendCommand(action, value = null) {
@@ -402,7 +461,7 @@ const KaraokeSync = (function () {
     lastCmdTs = cmd.ts;
     cache.command = cmd;
     emit("karaoke/command", cmd);
-    if (lanReachable) {
+    if (manualMode === "lan") {
       try {
         await fetch(`${LAN_SERVER_URL}/api/command`, {
           method: "POST",
@@ -410,15 +469,14 @@ const KaraokeSync = (function () {
           body: JSON.stringify(cmd)
         });
       } catch (e) {}
+      return;
     }
-    if (HAS_FIREBASE && wanOnline) {
-      return db.ref("karaoke/command").set(cmd).catch(() => {});
-    }
+    if (HAS_FIREBASE) return db.ref("karaoke/command").set(cmd).catch(() => {});
   }
 
-  async function fetchLocalCatalog() {
+  async function fetchLocalCatalog(queryText = "") {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const t = ctrl ? setTimeout(() => ctrl.abort(), 2000) : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
     try {
       const res = await fetch(`${LAN_SERVER_URL}/catalog.json`, {
         cache: "no-store",
@@ -427,7 +485,15 @@ const KaraokeSync = (function () {
       if (t) clearTimeout(t);
       if (!res.ok) return [];
       const data = await res.json();
-      return Array.isArray(data) ? data : [];
+      const list = Array.isArray(data) ? data : [];
+      const q = normalizeMediaText(queryText);
+      if (!q) return list;
+
+      const tokens = q.split(" ").filter(Boolean);
+      return list.filter((item) => {
+        const hay = normalizeMediaText(`${item.artist || ""} ${item.title || ""} ${item.file || ""}`);
+        return hay.includes(q) || tokens.every((tok) => hay.includes(tok));
+      });
     } catch (e) {
       if (t) clearTimeout(t);
       return [];
@@ -435,18 +501,19 @@ const KaraokeSync = (function () {
   }
 
   function start() {
+    if (started) return;
+    started = true;
     bindFirebaseMirrors();
-    checkLanHealth();
-    checkWanHealth();
-    if (!pollTimer) {
-      pollTimer = setInterval(() => {
-        checkLanHealth();
-        checkWanHealth();
-      }, LAN_HEALTH_POLL_MS);
+    if (manualMode === "lan") {
+      checkLanHealth().then((ok) => {
+        if (ok) connectSSE();
+      });
+    } else {
+      emitStatusIfChanged();
     }
     if (typeof window !== "undefined") {
-      window.addEventListener("online", () => { wanOnline = true; checkWanHealth(); });
-      window.addEventListener("offline", () => { wanOnline = false; computeTransportMode(); });
+      window.addEventListener("online", () => { wanOnline = true; emitStatusIfChanged(); });
+      window.addEventListener("offline", () => { wanOnline = false; emitStatusIfChanged(); });
     }
   }
 
@@ -455,7 +522,7 @@ const KaraokeSync = (function () {
     on,
     getStatus,
     checkLanHealth,
-    checkWanHealth,
+    setMode,
     setSoloLocal,
     setCurrent,
     setQueue,
@@ -494,9 +561,7 @@ function setAppModeView(mode, updateUrl = true) {
 
   if (updateUrl && window.history && typeof window.history.pushState === "function") {
     const targetUrl = normalized === "guest" ? window.location.pathname : `?modo=${normalized}`;
-    try {
-      window.history.pushState({ modo: normalized }, "", targetUrl);
-    } catch (e) {}
+    try { window.history.pushState({ modo: normalized }, "", targetUrl); } catch (e) {}
   }
 
   ["view-tv", "view-teleprompter", "view-guest", "view-admin"].forEach((id) => {
