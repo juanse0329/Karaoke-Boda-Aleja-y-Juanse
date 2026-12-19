@@ -2,6 +2,7 @@ let isMuted = false;
 let isSeeking = false;
 let waitAudioRemoteOn = true;
 let applauseAudioRemoteOn = true;
+let soloLocalOn = false;
 
 function formatTime(sec) {
   const total = Math.max(0, Math.floor(Number(sec) || 0));
@@ -10,34 +11,57 @@ function formatTime(sec) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
+function renderSyncStatusBadge(status) {
+  const el = document.getElementById("admin-sync-status");
+  if (!el || !status) return;
+  const arbiter = status.lanReachable ? "LAN (Árbitro)" : "Firebase (Nube)";
+  const wan = status.wanOnline ? "WAN OK" : "Sin WAN";
+  const mode = status.soloLocalManual ? "Solo local: MANUAL" : "Híbrido auto";
+  el.innerText = `${arbiter} • ${wan} • ${mode}`;
+}
+
 function initAdminAudioControls() {
-  db.ref("karaoke/settings/waitAudio").on("value", (snap) => {
+  KaraokeSync.on("karaoke/settings/waitAudio", (snap) => {
     waitAudioRemoteOn = snap.val() !== false;
     const btn = document.getElementById("btn-admin-wait-audio");
     if (btn) btn.innerText = waitAudioRemoteOn ? "🎵 Espera (TV): ON" : "🎵 Espera (TV): OFF";
   });
 
-  db.ref("karaoke/settings/applauseAudio").on("value", (snap) => {
+  KaraokeSync.on("karaoke/settings/applauseAudio", (snap) => {
     applauseAudioRemoteOn = snap.val() !== false;
     const btn = document.getElementById("btn-admin-applause-audio");
     if (btn) btn.innerText = applauseAudioRemoteOn ? "👏 Aplausos (TV): ON" : "👏 Aplausos (TV): OFF";
   });
 
-  db.ref("karaoke/settings/audioVolume").on("value", (snap) => {
+  KaraokeSync.on("karaoke/settings/audioVolume", (snap) => {
     const val = snap.val() !== null ? snap.val() : 60;
     const slider = document.getElementById("admin-audio-volume");
     const label = document.getElementById("admin-audio-volume-val");
     if (slider) slider.value = val;
     if (label) label.innerText = val + "%";
   });
+
+  KaraokeSync.on("karaoke/settings/soloLocal", (snap) => {
+    soloLocalOn = snap.val() === true;
+    const toggle = document.getElementById("admin-solo-local-toggle");
+    if (toggle) toggle.checked = soloLocalOn;
+  });
+
+  KaraokeSync.on("karaoke/syncStatus", (snap) => {
+    renderSyncStatusBadge(snap.val());
+  });
+}
+
+function toggleSoloLocal() {
+  KaraokeSync.setSoloLocal(!soloLocalOn);
 }
 
 function toggleWaitAudio() {
-  db.ref("karaoke/settings/waitAudio").set(!waitAudioRemoteOn);
+  KaraokeSync.setSetting("waitAudio", !waitAudioRemoteOn);
 }
 
 function toggleApplauseAudio() {
-  db.ref("karaoke/settings/applauseAudio").set(!applauseAudioRemoteOn);
+  KaraokeSync.setSetting("applauseAudio", !applauseAudioRemoteOn);
 }
 
 function triggerApplauseAudio() {
@@ -48,33 +72,39 @@ function setAudioVolume(val) {
   const num = Math.max(0, Math.min(100, Number(val) || 0));
   const label = document.getElementById("admin-audio-volume-val");
   if (label) label.innerText = num + "%";
-  db.ref("karaoke/settings/audioVolume").set(num);
+  KaraokeSync.setSetting("audioVolume", num);
 }
 
 function initAdmin() {
   initAdminAudioControls();
 
+  const soloToggle = document.getElementById("admin-solo-local-toggle");
+  if (soloToggle && !soloToggle.dataset.bound) {
+    soloToggle.dataset.bound = "true";
+    soloToggle.addEventListener("change", (e) => KaraokeSync.setSoloLocal(e.target.checked));
+  }
+
   db.ref("karaoke/current").once("value").then((curSnap) => {
     const cur = curSnap.val();
-    if (cur && !cur.videoId) {
-      db.ref("karaoke/current").set(null);
+    if (cur && !cur.videoId && !cur.localUrl && !cur.file) {
+      KaraokeSync.setCurrent(null);
     }
   }).catch(() => {});
 
   const autoToggle = document.getElementById("admin-autostart-toggle");
   if (autoToggle && !autoToggle.dataset.bound) {
     autoToggle.dataset.bound = "true";
-    db.ref("karaoke/settings/autoStart").on("value", (snap) => { autoToggle.checked = snap.val() === true; });
-    autoToggle.addEventListener("change", (e) => db.ref("karaoke/settings/autoStart").set(e.target.checked));
+    KaraokeSync.on("karaoke/settings/autoStart", (snap) => { autoToggle.checked = snap.val() === true; });
+    autoToggle.addEventListener("change", (e) => KaraokeSync.setSetting("autoStart", e.target.checked));
   }
 
-  db.ref("karaoke/current").on("value", (snap) => {
+  KaraokeSync.on("karaoke/current", (snap) => {
     const cur = snap.val();
     const nowEl = document.getElementById("admin-now-playing");
     if (nowEl) nowEl.innerText = cur ? `${cur.title} — ${cur.singer}` : "Ninguna canción activa";
   });
 
-  db.ref("karaoke/progress").on("value", (snap) => {
+  KaraokeSync.on("karaoke/progress", (snap) => {
     const p = snap.val();
     const slider = document.getElementById("admin-progress-slider");
     const curEl = document.getElementById("admin-progress-current");
@@ -90,7 +120,7 @@ function initAdmin() {
     durEl.innerText = formatTime(p.duration);
   });
 
-  db.ref("karaoke/queue").on("value", (snap) => {
+  KaraokeSync.on("karaoke/queue", (snap) => {
     const entries = Object.entries(snap.val() || {}).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
     const qDiv = document.getElementById("admin-queue");
     const sDiv = document.getElementById("admin-singers");
@@ -100,24 +130,29 @@ function initAdmin() {
       if (sDiv) sDiv.innerHTML = "<p style='color:#777;'>Nadie en espera.</p>";
       return;
     }
-    qDiv.innerHTML = entries.map(([id, item], idx) => `
-      <div class="queue-item">
-        <div class="result-info">
-          <div class="result-title">${idx + 1}. ${item.title}</div>
-          <div class="result-meta">${item.singer}</div>
-        </div>
-        <div class="queue-actions">
-          ${idx > 0 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem('${id}', -1)">↑</button>` : ""}
-          ${idx < entries.length - 1 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem('${id}', 1)">↓</button>` : ""}
-          <button type="button" class="btn-danger" onclick="removeFromQueue('${id}')">✕</button>
-        </div>
-      </div>`).join("");
+    const wanOnline = KaraokeSync.getStatus().wanOnline;
+    qDiv.innerHTML = entries.map(([id, item], idx) => {
+      const isLocal = item.source === "local" || String(item.videoId || "").startsWith("local_");
+      const offlineTag = (!isLocal && !wanOnline) ? " • <span style='color:#a84444;'>Sin conexión</span>" : "";
+      return `
+        <div class="queue-item">
+          <div class="result-info">
+            <div class="result-title">${idx + 1}. ${item.title}</div>
+            <div class="result-meta">${item.singer} (${isLocal ? "Local" : "YouTube"})${offlineTag}</div>
+          </div>
+          <div class="queue-actions">
+            ${idx > 0 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem('${id}', -1)">↑</button>` : ""}
+            ${idx < entries.length - 1 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem('${id}', 1)">↓</button>` : ""}
+            <button type="button" class="btn-danger" onclick="removeFromQueue('${id}')">✕</button>
+          </div>
+        </div>`;
+    }).join("");
     if (sDiv) {
       sDiv.innerHTML = [...new Set(entries.map(([, item]) => item.singer))].map((s) => `<span class="singer-pill">🎤 ${s}</span>`).join("");
     }
   });
 
-  db.ref("karaoke/history").on("value", (snap) => {
+  KaraokeSync.on("karaoke/history", (snap) => {
     const hDiv = document.getElementById("admin-history");
     if (!hDiv) return;
     const data = snap.val() || {};
@@ -144,19 +179,15 @@ function recallFromHistory(id) {
     const song = snap.val();
     if (!song) return;
     const now = Date.now();
-    db.ref("karaoke/queue").push({
-      ...song,
-      order: now,
-      createdAt: now
-    }).then(() => {
-      db.ref("karaoke/history/" + id).remove();
+    KaraokeSync.pushQueueItem({ ...song, order: now, createdAt: now }).then(() => {
+      db.ref("karaoke/history/" + id).remove().catch(() => {});
     });
   });
 }
 
 function clearHistory() {
   if (!confirm("¿Seguro que quieres borrar todo el historial de canciones?")) return;
-  db.ref("karaoke/history").remove();
+  db.ref("karaoke/history").remove().catch(() => {});
 }
 
 function seekVideo(val) {
@@ -164,12 +195,12 @@ function seekVideo(val) {
   sendCommand("seek", Number(val) || 0);
   setTimeout(() => { isSeeking = false; }, 400);
 }
-function sendCommand(action, value = null) { db.ref("karaoke/command").set({ action, value, ts: Date.now() }); }
+function sendCommand(action, value = null) { KaraokeSync.sendCommand(action, value); }
 function stopAndGoToNextTurn() { sendCommand("stopNext", null); }
 function setVolume(val) { document.getElementById("admin-volume-val").innerText = val + "%"; sendCommand("volume", Number(val)); }
 function toggleMute() { isMuted = !isMuted; document.getElementById("btn-mute").innerText = isMuted ? "🔇" : "🔊"; sendCommand("mute", isMuted); }
-function cancelCurrentAndIdle() { db.ref("karaoke/current").set(null); db.ref("karaoke/progress").set(null); sendCommand("idle"); }
-function removeFromQueue(id) { db.ref("karaoke/queue/" + id).remove(); }
+function cancelCurrentAndIdle() { KaraokeSync.setCurrent(null); KaraokeSync.setProgress(null); sendCommand("idle"); }
+function removeFromQueue(id) { KaraokeSync.removeQueueItem(id); }
 
 function moveQueueItem(id, direction) {
   db.ref("karaoke/queue").once("value").then((snap) => {
@@ -179,20 +210,22 @@ function moveQueueItem(id, direction) {
     if (idx < 0 || swapIdx < 0 || swapIdx >= entries.length) return;
     const [idA, a] = entries[idx];
     const [idB, b] = entries[swapIdx];
-    db.ref("karaoke/queue/" + idA + "/order").set(b.order || swapIdx);
-    db.ref("karaoke/queue/" + idB + "/order").set(a.order || idx);
+    const nextQueue = { ...(snap.val() || {}) };
+    nextQueue[idA] = { ...a, order: b.order || swapIdx };
+    nextQueue[idB] = { ...b, order: a.order || idx };
+    KaraokeSync.setQueue(nextQueue);
   });
 }
 
 function playNext() {
   db.ref("karaoke/current").once("value").then((curSnap) => {
-    if (curSnap.val()) db.ref("karaoke/history").push(curSnap.val());
+    if (curSnap.val()) KaraokeSync.pushHistoryItem(curSnap.val());
     db.ref("karaoke/queue").once("value").then((qSnap) => {
       const data = qSnap.val();
-      if (!data) { db.ref("karaoke/current").set(null); sendCommand("idle"); return; }
+      if (!data) { KaraokeSync.setCurrent(null); sendCommand("idle"); return; }
       const [firstKey, nextSong] = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))[0];
-      db.ref("karaoke/current").set(nextSong);
-      db.ref("karaoke/queue/" + firstKey).remove();
+      KaraokeSync.setCurrent(nextSong);
+      KaraokeSync.removeQueueItem(firstKey);
     });
   });
 }
@@ -202,8 +235,8 @@ function playPrevious() {
     const entries = Object.entries(snap.val() || {});
     if (!entries.length) return;
     const [lastKey, prevSong] = entries[entries.length - 1];
-    db.ref("karaoke/current").set(prevSong);
-    db.ref("karaoke/history/" + lastKey).remove();
+    KaraokeSync.setCurrent(prevSong);
+    db.ref("karaoke/history/" + lastKey).remove().catch(() => {});
   });
 }
 
@@ -214,11 +247,12 @@ function adminAddByUrl() {
   const match = url.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
   if (!match) return alert("Enlace de YouTube no válido.");
   const now = Date.now();
-  db.ref("karaoke/queue").push({
+  KaraokeSync.pushQueueItem({
     videoId: match[1],
     title,
     thumb: `https://img.youtube.com/vi/${match[1]}/mqdefault.jpg`,
     singer,
+    source: "youtube",
     order: now,
     createdAt: now
   });

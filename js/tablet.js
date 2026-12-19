@@ -1,6 +1,8 @@
 let tabletPendingSong = null;
 let inactivityTimer = null;
-const INACTIVITY_MS = 20000; // 20 segundos
+const INACTIVITY_MS = 20000;
+let localCatalogCache = [];
+let currentSyncStatus = KaraokeSync.getStatus();
 
 const TABLET_BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
 const TABLET_BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
@@ -51,13 +53,9 @@ function bindBlockedListsSync() {
       const val = snap.val() || {};
       const nextSet = new Set(loadLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY));
       Object.entries(val).forEach(([key, entry]) => {
-        if (entry && typeof entry === "object" && entry.videoId) {
-          nextSet.add(String(entry.videoId).trim());
-        } else if (typeof entry === "string" && entry.trim()) {
-          nextSet.add(entry.trim());
-        } else if (key) {
-          nextSet.add(String(key).trim());
-        }
+        if (entry && typeof entry === "object" && entry.videoId) nextSet.add(String(entry.videoId).trim());
+        else if (typeof entry === "string" && entry.trim()) nextSet.add(entry.trim());
+        else if (key) nextSet.add(String(key).trim());
       });
       blockedVideosSet = nextSet;
       saveLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY, blockedVideosSet);
@@ -94,33 +92,20 @@ function blockVideoAndUploader(videoId, channelTitle) {
     blockedVideosSet.add(cleanVid);
     saveLocalBlockedSet(TABLET_BLOCKED_VIDEOS_KEY, blockedVideosSet);
   }
-
   if (cleanChannel) {
     blockedChannelsSet.add(cleanChannel);
     saveLocalBlockedSet(TABLET_BLOCKED_CHANNELS_KEY, blockedChannelsSet);
   }
 
-  if (typeof db !== "undefined") {
+  if (typeof db !== "undefined" && currentSyncStatus.wanOnline) {
     try {
       if (cleanVid) {
         const vKey = encodeVideoKey(cleanVid);
-        if (vKey) {
-          db.ref("karaoke/blockedVideos/" + vKey).set({
-            videoId: cleanVid,
-            channelTitle: channelTitle || "",
-            blockedAt: Date.now()
-          }).catch(() => {});
-        }
+        if (vKey) db.ref("karaoke/blockedVideos/" + vKey).set({ videoId: cleanVid, channelTitle: channelTitle || "", blockedAt: Date.now() }).catch(() => {});
       }
       if (cleanChannel) {
         const cKey = encodeChannelKey(cleanChannel);
-        if (cKey) {
-          db.ref("karaoke/blockedChannels/" + cKey).set({
-            channelTitle: channelTitle || cleanChannel,
-            normalizedChannel: cleanChannel,
-            blockedAt: Date.now()
-          }).catch(() => {});
-        }
+        if (cKey) db.ref("karaoke/blockedChannels/" + cKey).set({ channelTitle: channelTitle || cleanChannel, normalizedChannel: cleanChannel, blockedAt: Date.now() }).catch(() => {});
       }
     } catch (e) {}
   }
@@ -129,7 +114,6 @@ function blockVideoAndUploader(videoId, channelTitle) {
 function isSongBlocked(videoId, channelTitle) {
   const cleanVid = String(videoId || "").trim();
   const cleanChannel = normalizeChannelName(channelTitle);
-
   if (cleanVid && blockedVideosSet.has(cleanVid)) return true;
   if (cleanChannel && blockedChannelsSet.has(cleanChannel)) return true;
   return false;
@@ -150,23 +134,15 @@ function isFullscreenActive() {
 function updateFullscreenButton() {
   const btn = document.getElementById("btn-tablet-fullscreen");
   if (!btn) return;
-  if (isFullscreenActive()) {
-    btn.classList.add("hidden");
-  } else {
-    btn.classList.remove("hidden");
-  }
+  btn.classList.toggle("hidden", isFullscreenActive());
 }
 
 function enterFullscreen() {
   const el = document.documentElement || document.body;
   if (!isFullscreenActive()) {
-    if (el.requestFullscreen) {
-      el.requestFullscreen().catch(() => {});
-    } else if (el.webkitRequestFullscreen) {
-      el.webkitRequestFullscreen();
-    } else if (el.msRequestFullscreen) {
-      el.msRequestFullscreen();
-    }
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else if (el.msRequestFullscreen) el.msRequestFullscreen();
   }
 }
 
@@ -186,21 +162,56 @@ function goToHomeView() {
   updateFullscreenButton();
 }
 
+function renderGuestQueue(data) {
+  const items = Object.values(data || {}).sort((a, b) => (a.order || 0) - (b.order || 0));
+  const countEl = document.getElementById("guest-queue-count");
+  if (countEl) countEl.innerText = items.length;
+  const container = document.getElementById("guest-queue-list");
+  if (!container) return;
+
+  if (!items.length) {
+    container.innerHTML = "<p class='guest-text-large' style='color:#666;'>Aún no hay canciones en la fila. ¡Sé el primero!</p>";
+    return;
+  }
+
+  const isYtOffline = !currentSyncStatus.wanOnline;
+  container.innerHTML = items.map((item, idx) => {
+    const isLocal = item.source === "local" || String(item.videoId || "").startsWith("local_");
+    const offlineBadge = (!isLocal && isYtOffline)
+      ? `<span class="offline-pill" style="display:inline-block; margin-top:4px; padding:2px 8px; border-radius:999px; background:#f3e2e2; color:#8f2d2d; font-size:0.78rem; font-weight:600;">Sin conexión (se conserva en cola)</span>`
+      : "";
+    return `
+      <div class="queue-item">
+        <div class="result-info">
+          <div class="result-title">${idx + 1}. ${item.title}</div>
+          <div class="result-meta">Canta: <strong>${item.singer}</strong> ${isLocal ? "• Local PC" : "• YouTube"}</div>
+          ${offlineBadge}
+        </div>
+      </div>`;
+  }).join("");
+}
+
 function initGuest() {
   bindBlockedListsSync();
+  KaraokeSync.fetchLocalCatalog().then((items) => {
+    if (items.length) localCatalogCache = items;
+  });
 
   const btnGoSearch = document.getElementById("btn-tablet-go-search");
   const btnFullscreen = document.getElementById("btn-tablet-fullscreen");
   const btnBackHome = document.getElementById("btn-tablet-back-home");
   const activeScreen = document.getElementById("tablet-active");
 
-  if (btnGoSearch) {
+  if (btnGoSearch && !btnGoSearch.dataset.bound) {
+    btnGoSearch.dataset.bound = "true";
     btnGoSearch.addEventListener("click", goToSearchView);
   }
-  if (btnFullscreen) {
+  if (btnFullscreen && !btnFullscreen.dataset.bound) {
+    btnFullscreen.dataset.bound = "true";
     btnFullscreen.addEventListener("click", enterFullscreen);
   }
-  if (btnBackHome) {
+  if (btnBackHome && !btnBackHome.dataset.bound) {
+    btnBackHome.dataset.bound = "true";
     btnBackHome.addEventListener("click", goToHomeView);
   }
 
@@ -210,36 +221,39 @@ function initGuest() {
   updateFullscreenButton();
 
   ["click", "touchstart", "keypress"].forEach((evt) => {
-    if (activeScreen) activeScreen.addEventListener(evt, resetInactivityTimer);
+    if (activeScreen && !activeScreen.dataset.bound) {
+      activeScreen.dataset.bound = "true";
+      activeScreen.addEventListener(evt, resetInactivityTimer);
+    }
   });
 
   const btnSearch = document.getElementById("btn-search");
-  if (btnSearch) btnSearch.addEventListener("click", searchYouTube);
+  if (btnSearch && !btnSearch.dataset.bound) {
+    btnSearch.dataset.bound = "true";
+    btnSearch.addEventListener("click", searchYouTube);
+  }
   const searchInput = document.getElementById("search-input");
-  if (searchInput) {
+  if (searchInput && !searchInput.dataset.bound) {
+    searchInput.dataset.bound = "true";
     searchInput.addEventListener("keypress", (e) => {
       if (e.key === "Enter") searchYouTube();
     });
   }
 
-  if (typeof db === "undefined") return;
+  let latestQueueData = {};
+  KaraokeSync.on("karaoke/queue", (snap) => {
+    latestQueueData = snap.val() || {};
+    renderGuestQueue(latestQueueData);
+  });
 
-  db.ref("karaoke/queue").on("value", (snap) => {
-    const data = snap.val() || {};
-    const items = Object.values(data).sort((a, b) => (a.order || 0) - (b.order || 0));
-    const countEl = document.getElementById("guest-queue-count");
-    if (countEl) countEl.innerText = items.length;
-    const container = document.getElementById("guest-queue-list");
-    if (container) {
-      container.innerHTML = items.length
-        ? items.map((item, idx) => `
-            <div class="queue-item">
-              <div class="result-info">
-                <div class="result-title">${idx + 1}. ${item.title}</div>
-                <div class="result-meta">Canta: <strong>${item.singer}</strong></div>
-              </div>
-            </div>`).join("")
-        : "<p class='guest-text-large' style='color:#666;'>Aún no hay canciones en la fila. ¡Sé el primero!</p>";
+  KaraokeSync.on("karaoke/syncStatus", (snap) => {
+    currentSyncStatus = snap.val() || KaraokeSync.getStatus();
+    renderGuestQueue(latestQueueData);
+    const badge = document.getElementById("tablet-mode-badge");
+    if (badge) {
+      if (currentSyncStatus.soloLocalManual) badge.innerText = "Modo: Solo local (manual)";
+      else if (!currentSyncStatus.wanOnline) badge.innerText = "Sin internet — Solo librería local";
+      else badge.innerText = currentSyncStatus.lanReachable ? "LAN + YouTube activos" : "Nube + YouTube";
     }
   });
 }
@@ -265,6 +279,46 @@ function escapeJsAttr(str) {
     .replace(/"/g, "&quot;");
 }
 
+function renderSearchResults(resultsDiv, items) {
+  if (!resultsDiv) return;
+  resultsDiv.innerHTML = items.map((item) => {
+    const vid = item.videoId || item.id || "";
+    const displayTitle = String(item.title || "").replace(/'/g, "").replace(/"/g, "");
+    const thumb = item.thumb || "icons/icon-192.png";
+    const channel = item.channelTitle || (item.source === "local" ? "Librería Local PC" : "");
+    const source = item.source === "local" ? "local" : "youtube";
+    const localUrl = item.localUrl || "";
+    const file = item.file || "";
+
+    const payload = encodeURIComponent(JSON.stringify({
+      videoId: vid,
+      title: source === "local" ? `${item.artist ? item.artist + " - " : ""}${displayTitle}` : displayTitle,
+      thumb,
+      channelTitle: channel,
+      source,
+      localUrl,
+      file
+    }));
+
+    return `
+      <div class="result-item">
+        <img src="${thumb}" alt="" onerror="this.style.display='none'">
+        <div class="result-info">
+          <div class="result-title">${displayTitle}</div>
+          <div class="result-meta">${source === "local" ? "💻 Local PC" : "🌐 YouTube"} • ${channel}</div>
+        </div>
+        <button type="button" class="btn-primary btn-large-action" onclick="selectSongFromEncoded('${payload}')">Elegir</button>
+      </div>`;
+  }).join("");
+}
+
+window.selectSongFromEncoded = function (encoded) {
+  try {
+    const obj = JSON.parse(decodeURIComponent(encoded));
+    selectSong(obj.videoId, obj.title, obj.thumb, obj.channelTitle, obj);
+  } catch (e) {}
+};
+
 async function searchYouTube() {
   bindBlockedListsSync();
 
@@ -274,7 +328,34 @@ async function searchYouTube() {
   const resultsDiv = document.getElementById("search-results");
   document.getElementById("search-hint")?.classList.add("hidden");
   resultsDiv?.classList.remove("hidden");
-  if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando versiones de karaoke...</p>";
+  if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
+
+  // 1. Prioridad: catálogo local del PC (TV)
+  const freshCatalog = await KaraokeSync.fetchLocalCatalog();
+  if (freshCatalog.length) localCatalogCache = freshCatalog;
+
+  const qNorm = q.toLowerCase();
+  const localMatches = localCatalogCache.filter((it) => {
+    const hay = `${it.artist || ""} ${it.title || ""} ${it.file || ""}`.toLowerCase();
+    return hay.includes(qNorm);
+  });
+
+  if (localMatches.length > 0) {
+    renderSearchResults(resultsDiv, localMatches.slice(0, 10));
+    return;
+  }
+
+  // 2. Respetar interruptor "Solo local" o caída de WAN
+  const status = KaraokeSync.getStatus();
+  if (status.soloLocalManual || !status.wanOnline) {
+    if (resultsDiv) {
+      resultsDiv.innerHTML = "<p class='guest-text-large'>No hay coincidencias en la librería local y la búsqueda en YouTube está desactivada (modo Solo local o sin internet).</p>";
+    }
+    return;
+  }
+
+  // 3. Fallback a YouTube cuando no hay coincidencia local
+  if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Sin coincidencia local, buscando en YouTube...</p>";
 
   try {
     const query = encodeURIComponent(q + " karaoke");
@@ -300,44 +381,38 @@ async function searchYouTube() {
       return;
     }
 
-    if (resultsDiv) {
-      resultsDiv.innerHTML = filteredItems.slice(0, 8).map((item) => {
-        const vid = item.id.videoId;
-        const rawTitle = item.snippet.title || "";
-        const displayTitle = rawTitle.replace(/'/g, "").replace(/"/g, "");
-        const thumb = (item.snippet.thumbnails.high || item.snippet.thumbnails.medium || item.snippet.thumbnails.default).url;
-        const channel = item.snippet.channelTitle || "";
-
-        const safeVid = escapeJsAttr(vid);
-        const safeTitle = escapeJsAttr(displayTitle);
-        const safeThumb = escapeJsAttr(thumb);
-        const safeChannel = escapeJsAttr(channel);
-
-        return `
-          <div class="result-item">
-            <img src="${thumb}" alt="">
-            <div class="result-info">
-              <div class="result-title">${displayTitle}</div>
-              <div class="result-meta">${channel}</div>
-            </div>
-            <button type="button" class="btn-primary btn-large-action" onclick="selectSong('${safeVid}', '${safeTitle}', '${safeThumb}', '${safeChannel}')">Elegir</button>
-          </div>`;
-      }).join("");
-    }
+    const mapped = filteredItems.slice(0, 8).map((item) => ({
+      videoId: item.id.videoId,
+      title: (item.snippet.title || "").replace(/'/g, "").replace(/"/g, ""),
+      thumb: (item.snippet.thumbnails.high || item.snippet.thumbnails.medium || item.snippet.thumbnails.default).url,
+      channelTitle: item.snippet.channelTitle || "",
+      source: "youtube"
+    }));
+    renderSearchResults(resultsDiv, mapped);
   } catch (err) {
-    if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='color:#a85555;'>Error buscando en YouTube. Revisa tu API Key.</p>";
+    if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='color:#a85555;'>Error buscando en YouTube. Revisa tu conexión o API Key.</p>";
   }
 }
 
-function selectSong(videoId, title, thumb, channelTitle = "") {
-  if (isSongBlocked(videoId, channelTitle)) {
+function selectSong(videoId, title, thumb, channelTitle = "", extra = {}) {
+  if (extra.source !== "local" && isSongBlocked(videoId, channelTitle)) {
     alert("Este video o canal está bloqueado porque no permite reproducción en pantalla.");
     return;
   }
-  tabletPendingSong = { videoId, title, thumb, channelTitle };
+  tabletPendingSong = {
+    videoId,
+    title,
+    thumb,
+    channelTitle,
+    source: extra.source || "youtube",
+    localUrl: extra.localUrl || "",
+    file: extra.file || ""
+  };
   document.getElementById("guest-search-panel")?.classList.add("hidden");
-  document.getElementById("confirm-thumb").src = thumb;
-  document.getElementById("confirm-title").innerText = title;
+  const thumbEl = document.getElementById("confirm-thumb");
+  if (thumbEl) thumbEl.src = thumb || "icons/icon-192.png";
+  const titleEl = document.getElementById("confirm-title");
+  if (titleEl) titleEl.innerText = title;
   document.getElementById("confirm-card")?.classList.remove("hidden");
 }
 
@@ -352,14 +427,9 @@ function confirmSong() {
   if (!tabletPendingSong) return;
   const singer = (document.getElementById("guest-name")?.value || "").trim() || "Invitado";
   const now = Date.now();
-  const songToAssign = { ...tabletPendingSong };
+  const songToAssign = { ...tabletPendingSong, singer, order: now, createdAt: now };
 
-  db.ref("karaoke/queue").push({
-    ...songToAssign,
-    singer,
-    order: now,
-    createdAt: now
-  });
+  KaraokeSync.pushQueueItem(songToAssign);
 
   db.ref("karaoke/queue").once("value").then((snap) => {
     const count = snap.val() ? Object.keys(snap.val()).length : 1;
@@ -376,16 +446,10 @@ function resetGuestSearch() {
   tabletPendingSong = null;
   const si = document.getElementById("search-input");
   const gn = document.getElementById("guest-name");
-  if (si) {
-    si.value = "";
-    si.disabled = false;
-  }
+  if (si) { si.value = ""; si.disabled = false; }
   if (gn) gn.value = "";
   const sr = document.getElementById("search-results");
-  if (sr) {
-    sr.innerHTML = "";
-    sr.classList.remove("hidden");
-  }
+  if (sr) { sr.innerHTML = ""; sr.classList.remove("hidden"); }
   document.getElementById("search-hint")?.classList.remove("hidden");
   document.getElementById("confirm-card")?.classList.add("hidden");
   document.getElementById("added-card")?.classList.add("hidden");
@@ -397,7 +461,7 @@ function tabletStartCurrentSong() {
   if (typeof db === "undefined") return;
   db.ref("karaoke/current").once("value").then((curSnap) => {
     if (curSnap.val()) {
-      db.ref("karaoke/command").set({ action: "play", value: null, ts: Date.now() });
+      KaraokeSync.sendCommand("play", null);
       return;
     }
     db.ref("karaoke/queue").once("value").then((qSnap) => {
@@ -405,9 +469,9 @@ function tabletStartCurrentSong() {
       if (!data) return;
       const entries = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
       const [firstKey, nextSong] = entries[0];
-      db.ref("karaoke/current").set(nextSong);
-      db.ref("karaoke/queue/" + firstKey).remove();
-      db.ref("karaoke/command").set({ action: "play", value: null, ts: Date.now() });
+      KaraokeSync.setCurrent(nextSong);
+      KaraokeSync.removeQueueItem(firstKey);
+      KaraokeSync.sendCommand("play", null);
     });
   });
 }
