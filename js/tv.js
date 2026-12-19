@@ -27,9 +27,6 @@ function isLocalSong(song) {
 }
 
 function resolveSafeLocalUrl(song) {
-  if (typeof window.normalizeLocalMediaUrl === "function") {
-    return window.normalizeLocalMediaUrl((song && (song.localUrl || song.url)) || "", (song && song.file) || "");
-  }
   const baseUrl = (typeof window.getLanServerUrl === "function" ? window.getLanServerUrl() : LAN_SERVER_URL).replace(/\/+$/, "");
   let url = String((song && (song.localUrl || song.url)) || "").trim();
   if (!url && song && song.file) {
@@ -174,6 +171,15 @@ function ensureTvPlayer(onReadyCallback) {
       },
       onError: () => {
         if (activeSourceType !== "youtube") return;
+        const st = KaraokeSync.getStatus ? KaraokeSync.getStatus() : {};
+        if (st.wanOnline === false) {
+          waitingForManualPlay = true;
+          const nowEl = document.getElementById("tv-now-playing");
+          if (nowEl && currentSongMeta) {
+            nowEl.innerHTML = `<strong>${currentSongMeta.singer || "Invitado"}</strong><br>${currentSongMeta.title} <span style="opacity:0.75;">(Sin conexión para YouTube)</span>`;
+          }
+          return;
+        }
         if (currentSongMeta) {
           window.karaokeBlockVideoAndUploader(currentSongMeta.videoId, currentSongMeta.channelTitle);
         }
@@ -221,9 +227,9 @@ function startCurrentVideo(song) {
   currentSongMeta = song;
   pendingSong = song;
   waitingForManualPlay = false;
+  showTvScreen("player");
 
   if (isLocalSong(song)) {
-    showTvScreen("player");
     activeSourceType = "local";
     try { tvPlayer?.stopVideo?.(); } catch (e) {}
     document.getElementById("tv-player")?.classList.add("hidden");
@@ -250,18 +256,6 @@ function startCurrentVideo(song) {
     return;
   }
 
-  const st = KaraokeSync.getStatus ? KaraokeSync.getStatus() : {};
-  if (st.wanOnline === false) {
-    waitingForManualPlay = true;
-    const nowEl = document.getElementById("tv-now-playing");
-    if (nowEl) {
-      nowEl.innerHTML = `<strong>${song.singer || "Invitado"}</strong><br>${song.title} <span style="opacity:0.75;">(Sin conexión: tema de YouTube en espera)</span>`;
-    }
-    showTvScreen("next");
-    return;
-  }
-
-  showTvScreen("player");
   activeSourceType = "youtube";
   stopLocalVideoImmediately();
   document.getElementById("tv-player")?.classList.remove("hidden");
@@ -450,10 +444,6 @@ function initTV() {
         showTvScreen("player");
         localVid.play().catch(() => {});
       } else if (pendingSong) {
-        if (isLocalSong(pendingSong)) {
-          startCurrentVideo(pendingSong);
-          return;
-        }
         showTvScreen("player");
         ensureTvPlayer(() => {
           if (typeof tvPlayer.playVideo === "function") tvPlayer.playVideo();

@@ -17,11 +17,12 @@ function formatTime(sec) {
 function renderSyncStatusBadge(status) {
   const el = document.getElementById("admin-sync-status");
   if (!el || !status) return;
-  const modeLabel = status.manualMode === "lan" ? "Solo local (sin internet)" : "Híbrido (Local + YouTube)";
+  const modeLabel = status.manualMode === "lan" ? "LAN (Manual)" : "Híbrido/Nube (Manual)";
   const conn = status.manualMode === "lan"
     ? (status.lanReachable ? "PC OK" : "PC sin respuesta")
-    : (status.wanOnline ? "Online OK" : "Sin internet");
-  el.innerText = `${modeLabel} • ${conn}`;
+    : (status.wanOnline ? "Firebase OK" : "Sin WAN");
+  const searchTag = status.soloLocalManual ? " • Buscador: Solo local" : "";
+  el.innerText = `${modeLabel} • ${conn}${searchTag}`;
 }
 
 function initAdminAudioControls() {
@@ -58,17 +59,21 @@ function initAdminAudioControls() {
 
 function applyManualMode(mode) {
   const normalized = mode === "lan" ? "lan" : "cloud";
-  soloLocalOn = normalized === "lan";
-  const toggle = document.getElementById("admin-solo-local-toggle");
-  if (toggle) toggle.checked = soloLocalOn;
-  KaraokeSync.setMode(normalized, { preservePlayback: true });
+  KaraokeSync.setMode(normalized);
   if (typeof db !== "undefined" && typeof HAS_FIREBASE !== "undefined" && HAS_FIREBASE) {
     db.ref("karaoke/settings/manualMode").set(normalized).catch(() => {});
   }
 }
 
+function setSoloLocalEmergency(enabled) {
+  soloLocalOn = Boolean(enabled);
+  const toggle = document.getElementById("admin-solo-local-toggle");
+  if (toggle && toggle.checked !== soloLocalOn) toggle.checked = soloLocalOn;
+  KaraokeSync.setSoloLocal(soloLocalOn);
+}
+
 function toggleSoloLocal() {
-  applyManualMode(!soloLocalOn ? "lan" : "cloud");
+  setSoloLocalEmergency(!soloLocalOn);
 }
 
 function toggleWaitAudio() {
@@ -98,7 +103,7 @@ function initAdmin() {
   const soloToggle = document.getElementById("admin-solo-local-toggle");
   if (soloToggle && !soloToggle.dataset.bound) {
     soloToggle.dataset.bound = "true";
-    soloToggle.addEventListener("change", (e) => applyManualMode(e.target.checked ? "lan" : "cloud"));
+    soloToggle.addEventListener("change", (e) => setSoloLocalEmergency(e.target.checked));
   }
 
   const autoToggle = document.getElementById("admin-autostart-toggle");
