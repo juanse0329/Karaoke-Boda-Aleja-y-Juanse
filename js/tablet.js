@@ -3,6 +3,8 @@ let inactivityTimer = null;
 const INACTIVITY_MS = 20000;
 let localCatalogCache = [];
 let currentSyncStatus = KaraokeSync.getStatus();
+let latestQueueData = {};
+let latestCurrentSong = null;
 
 const TABLET_BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
 const TABLET_BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
@@ -242,7 +244,10 @@ function initGuest() {
     });
   }
 
-  let latestQueueData = {};
+  KaraokeSync.on("karaoke/current", (snap) => {
+    latestCurrentSong = snap.val() || null;
+  });
+
   KaraokeSync.on("karaoke/queue", (snap) => {
     latestQueueData = snap.val() || {};
     renderGuestQueue(latestQueueData);
@@ -428,17 +433,23 @@ function confirmSong() {
   const now = Date.now();
   const songToAssign = { ...tabletPendingSong, singer, order: now, createdAt: now };
 
-  KaraokeSync.pushQueueItem(songToAssign);
+  const hadCurrent = Boolean(latestCurrentSong);
+  if (!hadCurrent && Object.keys(latestQueueData || {}).length === 0) {
+    // Si no hay canción activa ni cola, se alista directo en TV haciendo el llamado (esperando Play)
+    KaraokeSync.setCurrent(songToAssign);
+    latestCurrentSong = songToAssign;
+  } else {
+    KaraokeSync.pushQueueItem(songToAssign);
+  }
 
-  db.ref("karaoke/queue").once("value").then((snap) => {
-    const count = snap.val() ? Object.keys(snap.val()).length : 1;
-    document.getElementById("guest-search-panel")?.classList.add("hidden");
-    document.getElementById("confirm-card")?.classList.add("hidden");
-    document.getElementById("added-summary").innerHTML =
-      `<strong>${songToAssign.title}</strong> quedó asignada para <strong>${singer}</strong>.<br>Hay <strong>${count}</strong> canción(es) en la cola.`;
-    document.getElementById("added-card")?.classList.remove("hidden");
-    tabletPendingSong = null;
-  });
+  const count = Object.keys(latestQueueData || {}).length;
+  document.getElementById("guest-search-panel")?.classList.add("hidden");
+  document.getElementById("confirm-card")?.classList.add("hidden");
+  document.getElementById("added-summary").innerHTML = !hadCurrent && count === 0
+    ? `<strong>${songToAssign.title}</strong> quedó lista en TV para <strong>${singer}</strong>.<br>Esperando Play para iniciar.`
+    : `<strong>${songToAssign.title}</strong> quedó asignada para <strong>${singer}</strong>.<br>Hay <strong>${count}</strong> canción(es) en la cola.`;
+  document.getElementById("added-card")?.classList.remove("hidden");
+  tabletPendingSong = null;
 }
 
 function resetGuestSearch() {
@@ -457,20 +468,14 @@ function resetGuestSearch() {
 }
 
 function tabletStartCurrentSong() {
-  if (typeof db === "undefined") return;
-  db.ref("karaoke/current").once("value").then((curSnap) => {
-    if (curSnap.val()) {
-      KaraokeSync.sendCommand("play", null);
-      return;
-    }
-    db.ref("karaoke/queue").once("value").then((qSnap) => {
-      const data = qSnap.val();
-      if (!data) return;
-      const entries = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
-      const [firstKey, nextSong] = entries[0];
-      KaraokeSync.setCurrent(nextSong);
-      KaraokeSync.removeQueueItem(firstKey);
-      KaraokeSync.sendCommand("play", null);
-    });
-  });
+  if (latestCurrentSong) {
+    KaraokeSync.sendCommand("play", null);
+    return;
+  }
+  const entries = Object.entries(latestQueueData || {}).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  if (!entries.length) return;
+  const [firstKey, nextSong] = entries[0];
+  KaraokeSync.setCurrent(nextSong);
+  KaraokeSync.removeQueueItem(firstKey);
+  KaraokeSync.sendCommand("play", null);
 }

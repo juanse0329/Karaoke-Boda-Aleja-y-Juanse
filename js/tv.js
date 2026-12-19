@@ -8,6 +8,7 @@ let currentSongMeta = null;
 let progressInterval = null;
 let activeSourceType = "youtube"; // "youtube" | "local"
 let activeMediaKey = "";
+let latestQueueMap = {};
 
 // Audios exclusivos de TV (PC)
 let tvWaitAudio = null;
@@ -260,25 +261,22 @@ function showNextUpAndWait(song) {
 }
 
 function tvPrepareNext(autoPlayIfReady = false) {
-  if (typeof db === "undefined") return;
-  db.ref("karaoke/queue").once("value").then((snap) => {
-    const data = snap.val();
-    if (!data) {
-      KaraokeSync.setCurrent(null);
-      stopTvVideoImmediately();
-      showTvScreen("idle");
-      return;
-    }
-    const entries = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
-    const [firstKey, nextSong] = entries[0];
-    KaraokeSync.setCurrent(nextSong);
-    KaraokeSync.removeQueueItem(firstKey);
-    if (autoPlayIfReady || autoStartEnabled) {
-      startCurrentVideo(nextSong);
-    } else {
-      showNextUpAndWait(nextSong);
-    }
-  }).catch(() => {});
+  const data = latestQueueMap || {};
+  const entries = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  if (!entries.length) {
+    KaraokeSync.setCurrent(null);
+    stopTvVideoImmediately();
+    showTvScreen("idle");
+    return;
+  }
+  const [firstKey, nextSong] = entries[0];
+  KaraokeSync.setCurrent(nextSong);
+  KaraokeSync.removeQueueItem(firstKey);
+  if (autoPlayIfReady || autoStartEnabled) {
+    startCurrentVideo(nextSong);
+  } else {
+    showNextUpAndWait(nextSong);
+  }
 }
 
 function startTvProgressLoop() {
@@ -331,15 +329,12 @@ function initTV() {
       btnStart.classList.add("hidden");
       ensureTvAudios();
       ensureTvPlayer();
-      db.ref("karaoke/current").once("value").then((snap) => {
-        const cur = snap.val();
-        if (cur) {
-          if (autoStartEnabled) startCurrentVideo(cur);
-          else showNextUpAndWait(cur);
-        } else {
-          tvPrepareNext(false);
-        }
-      }).catch(() => showTvScreen("idle"));
+      if (currentSongMeta) {
+        if (autoStartEnabled) startCurrentVideo(currentSongMeta);
+        else showNextUpAndWait(currentSongMeta);
+      } else {
+        tvPrepareNext(false);
+      }
     });
   }
 
@@ -362,7 +357,7 @@ function initTV() {
     tvApplauseAudio.volume = Math.min(1, tvAudioVolume + 0.25);
   });
 
-  db.ref("karaoke/audioCommand").on("value", (snap) => {
+  KaraokeSync.on("karaoke/audioCommand", (snap) => {
     const cmd = snap.val();
     if (!cmd || !tvUnlocked) return;
     if (cmd.ts && cmd.ts <= lastApplauseCmdTs) return;
@@ -375,7 +370,9 @@ function initTV() {
   KaraokeSync.on("karaoke/settings/autoStart", (s) => { autoStartEnabled = s.val() === true; });
 
   KaraokeSync.on("karaoke/queue", (snap) => {
-    const items = Object.values(snap.val() || {}).sort((a, b) => (a.order || 0) - (b.order || 0));
+    latestQueueMap = snap.val() || {};
+    const entries = Object.entries(latestQueueMap).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+    const items = entries.map(([, item]) => item);
     const qDiv = document.getElementById("tv-queue");
     if (qDiv) {
       qDiv.innerHTML = items.length
@@ -383,10 +380,9 @@ function initTV() {
         : "<p style='opacity:0.65;'>La fila está vacía</p>";
     }
 
-    if (tvUnlocked && !isTransitioning && !waitingForManualPlay && items.length > 0) {
-      db.ref("karaoke/current").once("value").then((curSnap) => {
-        if (!curSnap.val()) tvPrepareNext(false);
-      });
+    // Si hay canciones en la cola y no hay canción activa, alista la primera automáticamente (funciona igual en LAN y Cloud)
+    if (tvUnlocked && !isTransitioning && !waitingForManualPlay && !currentSongMeta && entries.length > 0) {
+      tvPrepareNext(false);
     }
   });
 
@@ -479,32 +475,29 @@ function handleSongEnded() {
   stopTvVideoImmediately();
   KaraokeSync.setProgress(null);
 
-  db.ref("karaoke/current").once("value").then((curSnap) => {
-    const cur = curSnap.val();
-    if (cur) KaraokeSync.pushHistoryItem(cur);
-    const congratsEl = document.getElementById("tv-congrats-name");
-    if (congratsEl) congratsEl.innerText = cur ? `¡Un fuerte aplauso para ${cur.singer}!` : "¡Un fuerte aplauso!";
-    showTvScreen("congrats");
+  const cur = currentSongMeta;
+  if (cur) KaraokeSync.pushHistoryItem(cur);
+  const congratsEl = document.getElementById("tv-congrats-name");
+  if (congratsEl) congratsEl.innerText = cur ? `¡Un fuerte aplauso para ${cur.singer}!` : "¡Un fuerte aplauso!";
+  showTvScreen("congrats");
 
-    setTimeout(() => {
-      db.ref("karaoke/queue").once("value").then((qSnap) => {
-        const data = qSnap.val();
-        if (!data) {
-          isTransitioning = false;
-          currentSongMeta = null;
-          pendingSong = null;
-          waitingForManualPlay = false;
-          KaraokeSync.setCurrent(null);
-          showTvScreen("idle");
-          return;
-        }
-        const [nextKey, nextSong] = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))[0];
-        KaraokeSync.removeQueueItem(nextKey);
-        KaraokeSync.setCurrent(nextSong);
-        isTransitioning = false;
-        if (autoStartEnabled) startCurrentVideo(nextSong);
-        else showNextUpAndWait(nextSong);
-      });
-    }, 4500);
-  });
+  setTimeout(() => {
+    const data = latestQueueMap || {};
+    const entries = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+    if (!entries.length) {
+      isTransitioning = false;
+      currentSongMeta = null;
+      pendingSong = null;
+      waitingForManualPlay = false;
+      KaraokeSync.setCurrent(null);
+      showTvScreen("idle");
+      return;
+    }
+    const [nextKey, nextSong] = entries[0];
+    KaraokeSync.removeQueueItem(nextKey);
+    KaraokeSync.setCurrent(nextSong);
+    isTransitioning = false;
+    if (autoStartEnabled) startCurrentVideo(nextSong);
+    else showNextUpAndWait(nextSong);
+  }, 4500);
 }

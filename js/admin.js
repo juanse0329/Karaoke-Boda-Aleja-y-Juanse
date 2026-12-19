@@ -3,6 +3,9 @@ let isSeeking = false;
 let waitAudioRemoteOn = true;
 let applauseAudioRemoteOn = true;
 let soloLocalOn = false;
+let adminLatestCurrent = null;
+let adminLatestQueue = {};
+let adminLatestHistory = {};
 
 function formatTime(sec) {
   const total = Math.max(0, Math.floor(Number(sec) || 0));
@@ -74,7 +77,9 @@ function toggleApplauseAudio() {
 }
 
 function triggerApplauseAudio() {
-  db.ref("karaoke/audioCommand").set({ action: "applause", ts: Date.now() }).catch(() => {});
+  if (KaraokeSync.getStatus().manualMode !== "lan") {
+    db.ref("karaoke/audioCommand").set({ action: "applause", ts: Date.now() }).catch(() => {});
+  }
 }
 
 function setAudioVolume(val) {
@@ -105,6 +110,7 @@ function initAdmin() {
 
   KaraokeSync.on("karaoke/current", (snap) => {
     const cur = snap.val();
+    adminLatestCurrent = cur || null;
     const nowEl = document.getElementById("admin-now-playing");
     if (nowEl) nowEl.innerText = cur ? `${cur.title} — ${cur.singer}` : "Ninguna canción activa";
   });
@@ -126,7 +132,8 @@ function initAdmin() {
   });
 
   KaraokeSync.on("karaoke/queue", (snap) => {
-    const entries = Object.entries(snap.val() || {}).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+    adminLatestQueue = snap.val() || {};
+    const entries = Object.entries(adminLatestQueue).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
     const qDiv = document.getElementById("admin-queue");
     const sDiv = document.getElementById("admin-singers");
     if (!qDiv) return;
@@ -158,9 +165,10 @@ function initAdmin() {
   });
 
   KaraokeSync.on("karaoke/history", (snap) => {
+    adminLatestHistory = snap.val() || {};
     const hDiv = document.getElementById("admin-history");
     if (!hDiv) return;
-    const entries = Object.entries(snap.val() || {}).reverse();
+    const entries = Object.entries(adminLatestHistory).reverse();
     if (!entries.length) {
       hDiv.innerHTML = "<p style='color:#777; font-size:0.9rem;'>Aún no hay canciones en el historial.</p>";
       return;
@@ -179,19 +187,13 @@ function initAdmin() {
 }
 
 function recallFromHistory(id) {
-  const st = KaraokeSync.getStatus();
-  if (st.manualMode === "lan") {
-    const song = (KaraokeSync.getStatus && null);
-    return;
+  const song = adminLatestHistory[id];
+  if (!song) return;
+  const now = Date.now();
+  KaraokeSync.pushQueueItem({ ...song, order: now, createdAt: now });
+  if (KaraokeSync.getStatus().manualMode !== "lan") {
+    db.ref("karaoke/history/" + id).remove().catch(() => {});
   }
-  db.ref("karaoke/history/" + id).once("value").then((snap) => {
-    const song = snap.val();
-    if (!song) return;
-    const now = Date.now();
-    KaraokeSync.pushQueueItem({ ...song, order: now, createdAt: now }).then(() => {
-      db.ref("karaoke/history/" + id).remove().catch(() => {});
-    });
-  });
 }
 
 function clearHistory() {
@@ -214,49 +216,39 @@ function cancelCurrentAndIdle() { KaraokeSync.setCurrent(null); KaraokeSync.setP
 function removeFromQueue(id) { KaraokeSync.removeQueueItem(id); }
 
 function moveQueueItem(id, direction) {
-  const st = KaraokeSync.getStatus();
-  if (st.manualMode === "lan") return;
-  db.ref("karaoke/queue").once("value").then((snap) => {
-    const entries = Object.entries(snap.val() || {}).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
-    const idx = entries.findIndex(([k]) => k === id);
-    const swapIdx = idx + direction;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= entries.length) return;
-    const [idA, a] = entries[idx];
-    const [idB, b] = entries[swapIdx];
-    const nextQueue = { ...(snap.val() || {}) };
-    nextQueue[idA] = { ...a, order: b.order || swapIdx };
-    nextQueue[idB] = { ...b, order: a.order || idx };
-    KaraokeSync.setQueue(nextQueue);
-  });
+  const entries = Object.entries(adminLatestQueue || {}).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  const idx = entries.findIndex(([k]) => k === id);
+  const swapIdx = idx + direction;
+  if (idx < 0 || swapIdx < 0 || swapIdx >= entries.length) return;
+  const [idA, a] = entries[idx];
+  const [idB, b] = entries[swapIdx];
+  const nextQueue = { ...(adminLatestQueue || {}) };
+  nextQueue[idA] = { ...a, order: b.order || swapIdx };
+  nextQueue[idB] = { ...b, order: a.order || idx };
+  KaraokeSync.setQueue(nextQueue);
 }
 
 function playNext() {
-  const st = KaraokeSync.getStatus();
-  if (st.manualMode === "lan") {
-    sendCommand("stopNext", null);
+  if (adminLatestCurrent) KaraokeSync.pushHistoryItem(adminLatestCurrent);
+  const entries = Object.entries(adminLatestQueue || {}).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  if (!entries.length) {
+    KaraokeSync.setCurrent(null);
+    sendCommand("idle");
     return;
   }
-  db.ref("karaoke/current").once("value").then((curSnap) => {
-    if (curSnap.val()) KaraokeSync.pushHistoryItem(curSnap.val());
-    db.ref("karaoke/queue").once("value").then((qSnap) => {
-      const data = qSnap.val();
-      if (!data) { KaraokeSync.setCurrent(null); sendCommand("idle"); return; }
-      const [firstKey, nextSong] = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))[0];
-      KaraokeSync.setCurrent(nextSong);
-      KaraokeSync.removeQueueItem(firstKey);
-    });
-  });
+  const [firstKey, nextSong] = entries[0];
+  KaraokeSync.setCurrent(nextSong);
+  KaraokeSync.removeQueueItem(firstKey);
 }
 
 function playPrevious() {
-  if (KaraokeSync.getStatus().manualMode === "lan") return;
-  db.ref("karaoke/history").once("value").then((snap) => {
-    const entries = Object.entries(snap.val() || {});
-    if (!entries.length) return;
-    const [lastKey, prevSong] = entries[entries.length - 1];
-    KaraokeSync.setCurrent(prevSong);
+  const entries = Object.entries(adminLatestHistory || {});
+  if (!entries.length) return;
+  const [lastKey, prevSong] = entries[entries.length - 1];
+  KaraokeSync.setCurrent(prevSong);
+  if (KaraokeSync.getStatus().manualMode !== "lan") {
     db.ref("karaoke/history/" + lastKey).remove().catch(() => {});
-  });
+  }
 }
 
 function adminAddByUrl() {
