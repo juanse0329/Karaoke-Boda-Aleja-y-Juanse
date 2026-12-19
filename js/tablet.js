@@ -97,7 +97,7 @@ function blockVideoAndUploader(videoId, channelTitle) {
     saveLocalBlockedSet(TABLET_BLOCKED_CHANNELS_KEY, blockedChannelsSet);
   }
 
-  if (typeof db !== "undefined" && currentSyncStatus.wanOnline) {
+  if (typeof db !== "undefined" && currentSyncStatus.wanOnline && currentSyncStatus.manualMode !== "lan") {
     try {
       if (cleanVid) {
         const vKey = encodeVideoKey(cleanVid);
@@ -193,9 +193,11 @@ function renderGuestQueue(data) {
 
 function initGuest() {
   bindBlockedListsSync();
-  KaraokeSync.fetchLocalCatalog().then((items) => {
-    if (items.length) localCatalogCache = items;
-  });
+  if (KaraokeSync.getStatus().manualMode === "lan") {
+    KaraokeSync.fetchLocalCatalog().then((items) => {
+      if (items.length) localCatalogCache = items;
+    });
+  }
 
   const btnGoSearch = document.getElementById("btn-tablet-go-search");
   const btnFullscreen = document.getElementById("btn-tablet-fullscreen");
@@ -253,7 +255,7 @@ function initGuest() {
     if (badge) {
       if (currentSyncStatus.soloLocalManual) badge.innerText = "Modo: Solo local (manual)";
       else if (!currentSyncStatus.wanOnline) badge.innerText = "Sin internet — Solo librería local";
-      else badge.innerText = currentSyncStatus.lanReachable ? "LAN + YouTube activos" : "Nube + YouTube";
+      else badge.innerText = "Modo: Nube / Híbrido (manual)";
     }
   });
 }
@@ -272,22 +274,15 @@ function switchGuestTab(tab) {
   document.getElementById("guest-tab-queue")?.classList.toggle("hidden", tab !== "queue");
 }
 
-function escapeJsAttr(str) {
-  return String(str || "")
-    .replace(/\\/g, "\\\\")
-    .replace(/'/g, "\\'")
-    .replace(/"/g, "&quot;");
-}
-
 function renderSearchResults(resultsDiv, items) {
   if (!resultsDiv) return;
-  resultsDiv.innerHTML = items.map((item) => {
-    const vid = item.videoId || item.id || "";
-    const displayTitle = String(item.title || "").replace(/'/g, "").replace(/"/g, "");
+  resultsDiv.innerHTML = items.map((item, idx) => {
+    const vid = item.videoId || item.id || `local_${idx}_${Date.now()}`;
+    const displayTitle = String(item.title || item.file || "").replace(/'/g, "").replace(/"/g, "");
     const thumb = item.thumb || "icons/icon-192.png";
     const channel = item.channelTitle || (item.source === "local" ? "Librería Local PC" : "");
     const source = item.source === "local" ? "local" : "youtube";
-    const localUrl = item.localUrl || "";
+    const localUrl = item.localUrl || item.url || "";
     const file = item.file || "";
 
     const payload = encodeURIComponent(JSON.stringify({
@@ -328,34 +323,38 @@ async function searchYouTube() {
   const resultsDiv = document.getElementById("search-results");
   document.getElementById("search-hint")?.classList.add("hidden");
   resultsDiv?.classList.remove("hidden");
-  if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
 
-  // 1. Prioridad: catálogo local del PC (TV)
-  const freshCatalog = await KaraokeSync.fetchLocalCatalog();
-  if (freshCatalog.length) localCatalogCache = freshCatalog;
-
-  const qNorm = q.toLowerCase();
-  const localMatches = localCatalogCache.filter((it) => {
-    const hay = `${it.artist || ""} ${it.title || ""} ${it.file || ""}`.toLowerCase();
-    return hay.includes(qNorm);
-  });
-
-  if (localMatches.length > 0) {
-    renderSearchResults(resultsDiv, localMatches.slice(0, 10));
-    return;
-  }
-
-  // 2. Respetar interruptor "Solo local" o caída de WAN
   const status = KaraokeSync.getStatus();
-  if (status.soloLocalManual || !status.wanOnline) {
-    if (resultsDiv) {
-      resultsDiv.innerHTML = "<p class='guest-text-large'>No hay coincidencias en la librería local y la búsqueda en YouTube está desactivada (modo Solo local o sin internet).</p>";
+  const normFn = window.normalizeMediaText || ((s) => String(s || "").toLowerCase().trim());
+  const qNorm = normFn(q);
+  const tokens = qNorm.split(" ").filter(Boolean);
+
+  if (status.soloLocalManual) {
+    if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
+    const freshCatalog = await KaraokeSync.fetchLocalCatalog();
+    if (freshCatalog.length) localCatalogCache = freshCatalog;
+
+    const localMatches = localCatalogCache
+      .filter((it) => {
+        const hay = normFn(`${it.artist || ""} ${it.title || ""} ${it.file || ""}`);
+        return hay.includes(qNorm) || tokens.every((tok) => hay.includes(tok));
+      })
+      .map((it) => ({ ...it, source: "local", localUrl: it.url || it.localUrl || "" }));
+
+    if (localMatches.length > 0) {
+      renderSearchResults(resultsDiv, localMatches.slice(0, 12));
+    } else if (resultsDiv) {
+      resultsDiv.innerHTML = "<p class='guest-text-large'>No hay coincidencias en la librería local (YouTube está inhabilitado en Modo Solo local).</p>";
     }
     return;
   }
 
-  // 3. Fallback a YouTube cuando no hay coincidencia local
-  if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Sin coincidencia local, buscando en YouTube...</p>";
+  if (!status.wanOnline) {
+    if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large'>Sin conexión a internet para buscar en YouTube.</p>";
+    return;
+  }
+
+  if (resultsDiv) resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando versiones de karaoke...</p>";
 
   try {
     const query = encodeURIComponent(q + " karaoke");

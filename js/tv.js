@@ -7,6 +7,7 @@ let pendingSong = null;
 let currentSongMeta = null;
 let progressInterval = null;
 let activeSourceType = "youtube"; // "youtube" | "local"
+let activeMediaKey = "";
 
 // Audios exclusivos de TV (PC)
 let tvWaitAudio = null;
@@ -21,7 +22,7 @@ function getLocalVideoEl() {
 }
 
 function isLocalSong(song) {
-  return Boolean(song && (song.source === "local" || song.localUrl || String(song.videoId || "").startsWith("local_")));
+  return Boolean(song && (song.source === "local" || song.localUrl || song.file || String(song.videoId || "").startsWith("local_")));
 }
 
 function ensureTvAudios() {
@@ -65,12 +66,12 @@ function stopLocalVideoImmediately() {
 }
 
 function stopTvVideoImmediately() {
+  activeMediaKey = "";
   try { tvPlayer?.pauseVideo?.(); } catch (e) {}
   try { tvPlayer?.stopVideo?.(); } catch (e) {}
   stopLocalVideoImmediately();
 }
 
-// Persistencia de videos/canales problemáticos (bloqueo automático tras fallo)
 const BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
 const BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
 const BLOCKED_TTL_MS = 1000 * 60 * 60 * 24 * 7;
@@ -151,10 +152,12 @@ function ensureTvPlayer(onReadyCallback) {
         if (typeof onReadyCallback === "function") onReadyCallback();
       },
       onStateChange: (ev) => {
+        if (activeSourceType !== "youtube") return;
         if (ev.data === 1) syncTvWaitMusic(false);
         if (ev.data === 0) handleSongEnded();
       },
       onError: () => {
+        if (activeSourceType !== "youtube") return;
         if (currentSongMeta) {
           window.karaokeBlockVideoAndUploader(currentSongMeta.videoId, currentSongMeta.channelTitle);
         }
@@ -211,11 +214,18 @@ function startCurrentVideo(song) {
     const vid = getLocalVideoEl();
     if (vid) {
       const url = song.localUrl || `${LAN_SERVER_URL}/videos/${encodeURIComponent(song.file || "")}`;
+      const mediaKey = `local:${url}`;
       vid.classList.remove("hidden");
-      vid.src = url;
+      if (activeMediaKey !== mediaKey || vid.src !== url) {
+        activeMediaKey = mediaKey;
+        vid.src = url;
+        vid.load();
+      }
       vid.onplay = () => syncTvWaitMusic(false);
       vid.onended = () => handleSongEnded();
-      vid.onerror = () => handleSongEnded();
+      vid.onerror = () => {
+        if (vid.currentTime > 0.5) handleSongEnded();
+      };
       vid.play().catch(() => {});
     }
     return;
@@ -225,8 +235,14 @@ function startCurrentVideo(song) {
   stopLocalVideoImmediately();
   document.getElementById("tv-player")?.classList.remove("hidden");
   if (!song.videoId) return;
+  const mediaKey = `yt:${song.videoId}`;
   ensureTvPlayer(() => {
-    tvPlayer.loadVideoById(song.videoId);
+    if (activeMediaKey !== mediaKey) {
+      activeMediaKey = mediaKey;
+      tvPlayer.loadVideoById(song.videoId);
+    } else if (typeof tvPlayer.playVideo === "function") {
+      tvPlayer.playVideo();
+    }
   });
 }
 
@@ -298,7 +314,7 @@ function startTvProgressLoop() {
         ts: Date.now()
       });
     }
-  }, 1000);
+  }, 1500);
 }
 
 function initTV() {

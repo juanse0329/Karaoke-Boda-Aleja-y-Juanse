@@ -3,7 +3,8 @@
 const YOUTUBE_API_KEY = "AIzaSyAOhGMVHJXYoMtzozNw9c7lVZewl1F5zS4";
 const LAN_SERVER_URL = "http://192.168.1.12:8765";
 const LAN_HEALTH_TIMEOUT_MS = 1800;
-const PROGRESS_PUSH_MIN_MS = 1200;
+const PROGRESS_PUSH_MIN_MS = 2500;
+const LAN_FAILURE_COOLDOWN_MS = 12000;
 
 const firebaseConfig = {
   apiKey: "AIzaSyCogxhMW9aVubE4VqE5ZzWQxrxF-vQrj3o",
@@ -80,9 +81,13 @@ const KaraokeSync = (function () {
   let soloLocalManual = manualMode === "lan";
 
   let healthInFlight = null;
+  let pushInFlight = false;
+  let pendingLanPatch = null;
+  let lanCooldownUntil = 0;
+
   let sseSource = null;
   let sseReconnectTimer = null;
-  let sseBackoffMs = 2500;
+  let sseBackoffMs = 4000;
   let sseConnecting = false;
 
   let lastProgressPushTs = 0;
@@ -118,7 +123,7 @@ const KaraokeSync = (function () {
   function getStatus() {
     return {
       lanUrl: LAN_SERVER_URL,
-      manualMode, // "cloud" | "lan"
+      manualMode,
       lanReachable,
       wanOnline,
       soloLocalManual: manualMode === "lan",
@@ -149,20 +154,22 @@ const KaraokeSync = (function () {
   }
 
   function scheduleSSEReconnect() {
-    if (manualMode !== "lan") return;
-    if (sseReconnectTimer) return;
-    const wait = sseBackoffMs;
-    sseBackoffMs = Math.min(20000, Math.round(sseBackoffMs * 1.8));
+    if (manualMode !== "lan" || sseReconnectTimer) return;
+    const wait = Math.max(sseBackoffMs, Math.max(0, lanCooldownUntil - Date.now()));
+    sseBackoffMs = Math.min(25000, Math.round(sseBackoffMs * 1.8));
     sseReconnectTimer = setTimeout(() => {
       sseReconnectTimer = null;
       connectSSE();
-    }, wait);
+    }, wait || 4000);
   }
 
   function connectSSE() {
-    if (manualMode !== "lan") return;
-    if (typeof EventSource === "undefined") return;
+    if (manualMode !== "lan" || typeof EventSource === "undefined") return;
     if (sseSource || sseConnecting) return;
+    if (Date.now() < lanCooldownUntil) {
+      scheduleSSEReconnect();
+      return;
+    }
 
     sseConnecting = true;
     try {
@@ -171,7 +178,8 @@ const KaraokeSync = (function () {
 
       es.onopen = () => {
         sseConnecting = false;
-        sseBackoffMs = 2500;
+        sseBackoffMs = 4000;
+        lanCooldownUntil = 0;
         lanReachable = true;
         emitStatusIfChanged();
       };
@@ -198,12 +206,14 @@ const KaraokeSync = (function () {
         try { es.close(); } catch (e) {}
         if (sseSource === es) sseSource = null;
         lanReachable = false;
+        lanCooldownUntil = Date.now() + LAN_FAILURE_COOLDOWN_MS;
         emitStatusIfChanged();
         scheduleSSEReconnect();
       };
     } catch (e) {
       sseConnecting = false;
       sseSource = null;
+      lanCooldownUntil = Date.now() + LAN_FAILURE_COOLDOWN_MS;
       scheduleSSEReconnect();
     }
   }
@@ -253,7 +263,12 @@ const KaraokeSync = (function () {
     }
   }
 
-  async function checkLanHealth() {
+  async function checkLanHealth(force = false) {
+    if (!force && Date.now() < lanCooldownUntil) {
+      lanReachable = false;
+      emitStatusIfChanged();
+      return false;
+    }
     if (healthInFlight) return healthInFlight;
     healthInFlight = (async () => {
       const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -265,12 +280,16 @@ const KaraokeSync = (function () {
         });
         if (t) clearTimeout(t);
         lanReachable = Boolean(res && res.ok);
-        if (lanReachable && manualMode === "lan") {
-          connectSSE();
+        if (lanReachable) {
+          lanCooldownUntil = 0;
+          if (manualMode === "lan") connectSSE();
+        } else {
+          lanCooldownUntil = Date.now() + LAN_FAILURE_COOLDOWN_MS;
         }
       } catch (e) {
         if (t) clearTimeout(t);
         lanReachable = false;
+        lanCooldownUntil = Date.now() + LAN_FAILURE_COOLDOWN_MS;
       }
       emitStatusIfChanged();
       return lanReachable;
@@ -280,8 +299,7 @@ const KaraokeSync = (function () {
     return healthInFlight;
   }
 
-  async function pushLanState(partial) {
-    if (manualMode !== "lan" || !lanReachable) return false;
+  async function flushLanPatch(patch) {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const t = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
     try {
@@ -290,21 +308,55 @@ const KaraokeSync = (function () {
         headers: { "Content-Type": "application/json" },
         signal: ctrl ? ctrl.signal : undefined,
         body: JSON.stringify({
-          ...partial,
+          ...patch,
           transportMode: "lan",
           soloLocal: true,
           wanOnline
         })
       });
       if (t) clearTimeout(t);
-      return res.ok;
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      lanReachable = true;
+      lanCooldownUntil = 0;
+      emitStatusIfChanged();
+      return true;
     } catch (e) {
       if (t) clearTimeout(t);
       lanReachable = false;
+      lanCooldownUntil = Date.now() + LAN_FAILURE_COOLDOWN_MS;
+      closeSSE();
       emitStatusIfChanged();
       scheduleSSEReconnect();
       return false;
     }
+  }
+
+  async function pushLanState(partial) {
+    if (manualMode !== "lan") return false;
+    if (Date.now() < lanCooldownUntil && !("soloLocal" in partial)) return false;
+
+    if (pushInFlight) {
+      pendingLanPatch = { ...(pendingLanPatch || {}), ...partial };
+      return false;
+    }
+
+    pushInFlight = true;
+    let nextPatch = partial;
+    let ok = false;
+    try {
+      while (nextPatch && manualMode === "lan") {
+        ok = await flushLanPatch(nextPatch);
+        if (!ok) {
+          pendingLanPatch = null;
+          break;
+        }
+        nextPatch = pendingLanPatch;
+        pendingLanPatch = null;
+      }
+    } finally {
+      pushInFlight = false;
+    }
+    return ok;
   }
 
   function bindFirebaseMirrors() {
@@ -323,7 +375,7 @@ const KaraokeSync = (function () {
     ];
     paths.forEach((p) => {
       db.ref(p).on("value", (snap) => {
-        if (manualMode === "lan") return; // Modo LAN estrictamente aislado de nube
+        if (manualMode === "lan") return;
         emit(p, snap.val());
       });
     });
@@ -336,7 +388,6 @@ const KaraokeSync = (function () {
     if (path === "karaoke/settings/soloLocal") cb({ val: () => manualMode === "lan" });
   }
 
-  // Cambio ESTRICTAMENTE MANUAL (nunca automático)
   async function setMode(nextMode) {
     const mode = nextMode === "lan" ? "lan" : "cloud";
     manualMode = mode;
@@ -345,9 +396,11 @@ const KaraokeSync = (function () {
     try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch (e) {}
 
     if (mode === "lan") {
-      await checkLanHealth();
-      connectSSE();
+      lanCooldownUntil = 0;
+      pendingLanPatch = null;
+      await checkLanHealth(true);
       if (lanReachable) {
+        connectSSE();
         try {
           const stRes = await fetch(`${LAN_SERVER_URL}/api/state`, { cache: "no-store" });
           if (stRes.ok) applyLanSnapshot(await stRes.json(), false);
@@ -355,6 +408,7 @@ const KaraokeSync = (function () {
       }
     } else {
       closeSSE();
+      pendingLanPatch = null;
       if (HAS_FIREBASE) {
         db.ref("karaoke").once("value").then((snap) => {
           const data = snap.val();
@@ -440,7 +494,9 @@ const KaraokeSync = (function () {
     if (prog && now - lastProgressPushTs < PROGRESS_PUSH_MIN_MS) return;
     lastProgressPushTs = now;
     if (manualMode === "lan") {
-      await pushLanState({ progress: cache.progress });
+      if (lanReachable && now >= lanCooldownUntil) {
+        await pushLanState({ progress: cache.progress });
+      }
       return;
     }
     if (HAS_FIREBASE) return db.ref("karaoke/progress").set(cache.progress).catch(() => {});
@@ -462,6 +518,7 @@ const KaraokeSync = (function () {
     cache.command = cmd;
     emit("karaoke/command", cmd);
     if (manualMode === "lan") {
+      if (!lanReachable || Date.now() < lanCooldownUntil) return;
       try {
         await fetch(`${LAN_SERVER_URL}/api/command`, {
           method: "POST",
@@ -505,7 +562,7 @@ const KaraokeSync = (function () {
     started = true;
     bindFirebaseMirrors();
     if (manualMode === "lan") {
-      checkLanHealth().then((ok) => {
+      checkLanHealth(true).then((ok) => {
         if (ok) connectSSE();
       });
     } else {
