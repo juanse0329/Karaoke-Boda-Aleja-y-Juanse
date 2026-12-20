@@ -15,16 +15,16 @@
   <meta property="og:url" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/">
   <meta property="og:title" content="Aleja y Juanse — Karaoke">
   <meta property="og:description" content="Busca tu canción y anótate en la fila del karaoke de nuestra boda.">
-  <meta property="og:image" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/icons/icon-512.png">
-  <meta property="og:image:type" content="image/png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
+  <meta property="og:image" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/icons/og-karaoke.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Aleja y Juanse — Karaoke">
   <meta name="twitter:description" content="Busca tu canción y anótate en la fila del karaoke de nuestra boda.">
-  <meta name="twitter:image" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/icons/icon-512.png">
+  <meta name="twitter:image" content="https://juanse0329.github.io/Karaoke-Boda-Aleja-y-Juanse/icons/og-karaoke.jpg">
 
   <!-- Íconos para iOS / iPadOS -->
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -32,7 +32,7 @@
   <link rel="preload" href="Font/RhymeTH.otf" as="font" type="font/otf" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/estilos.css">
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -108,7 +108,7 @@
       </div>
 
       <div class="tv-sidebar-footer">
-        <p>¡Elige tu canción<br>en la tablet!</p>
+        <p class="tv-footer-hint"><svg class="icon-tablet" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg><span>¡Elige tu canción<br>en la tablet!</span></p>
       </div>
     </aside>
   </section>
@@ -229,7 +229,7 @@
           <span id="admin-progress-current">0:00</span>
           <span id="admin-progress-duration">0:00</span>
         </div>
-        <input type="range" id="admin-progress-slider" min="0" max="100" value="0" step="1" oninput="seekVideo(this.value)">
+        <input type="range" id="admin-progress-slider" min="0" max="100" value="0" step="1" oninput="seekDragStart()" onchange="seekVideo(this.value)">
       </div>
 
       <label style="display:flex; align-items:center; gap:8px; margin:12px 0; cursor:pointer; font-size:0.9rem;">
@@ -261,6 +261,16 @@
       </button>
     </div>
 
+    <details class="card collapsible" id="admin-connection-card">
+      <summary class="card-label">Conexión (Nube / LAN)</summary>
+      <div class="conn-row">
+        <button type="button" id="btn-mode-cloud" class="btn-outline">☁ Nube</button>
+        <button type="button" id="btn-mode-lan" class="btn-outline">🖥 LAN</button>
+      </div>
+      <input type="text" id="admin-lan-url" placeholder="https://192.168.x.x:8443" style="margin-bottom:8px;">
+      <button type="button" id="btn-lan-save" class="btn-secondary btn-block">Guardar y probar servidor</button>
+    </details>
+
     <div class="card">
       <p class="card-label">Audios en TV (espera y aplausos)</p>
       <div class="admin-controls" style="grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
@@ -283,23 +293,23 @@
       <button type="button" class="btn-primary btn-block" onclick="adminAddByUrl()">+ Agregar a la cola</button>
     </div>
 
-    <div class="card">
-      <p class="card-label">Cola de canciones (cambiar orden o quitar)</p>
+    <details class="card collapsible">
+      <summary class="card-label">Cola de canciones (cambiar orden o quitar)</summary>
       <div id="admin-queue"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <p class="card-label">Personas inscritas</p>
+    <details class="card collapsible">
+      <summary class="card-label">Personas inscritas</summary>
       <div id="admin-singers"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-        <p class="card-label" style="margin:0;">Historial (ya cantadas o saltadas)</p>
-        <button type="button" class="btn-danger" style="padding:6px 10px; font-size:0.8rem;" onclick="clearHistory()">🗑 Limpiar historial</button>
-      </div>
+    <details class="card collapsible">
+      <summary class="card-label">
+        <span>Historial (ya cantadas o saltadas)</span>
+        <button type="button" class="btn-danger" style="padding:6px 10px; font-size:0.8rem;" onclick="event.preventDefault(); event.stopPropagation(); clearHistory()">🗑 Limpiar historial</button>
+      </summary>
       <div id="admin-history"></div>
-    </div>
+    </details>
   </section>
 
   <!-- ================= VISTA 4: TELEPROMPTER (ESPEJO SIN AUDIO) ================= -->
@@ -357,12 +367,15 @@
     </aside>
   </section>
 
-  <div class="mode-switcher">
-    <a href="?" data-mode-switch="guest">Tablet</a> |
-    <a href="?modo=tv" data-mode-switch="tv">TV</a> |
-    <a href="?modo=teleprompter" data-mode-switch="teleprompter">Teleprompter</a> |
-    <a href="#" id="link-admin-protected" data-mode-switch="admin">Admin</a>
-  </div>
+  <nav class="view-menu" id="view-menu" aria-label="Cambiar de vista">
+    <button type="button" id="view-menu-toggle" class="view-menu-toggle" aria-expanded="false" aria-label="Menú de vistas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <div class="view-menu-items" id="view-menu-items">
+      <a href="?" data-mode-switch="guest" title="Tablet" aria-label="Tablet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg></a>
+      <a href="?modo=tv" data-mode-switch="tv" title="TV" aria-label="TV"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></a>
+      <a href="?modo=teleprompter" data-mode-switch="teleprompter" title="Teleprompter" aria-label="Teleprompter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></a>
+      <a href="#" id="link-admin-protected" data-mode-switch="admin" title="Admin" aria-label="Admin"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>
+    </div>
+  </nav>
 
   <!-- Modal de contraseña para Admin -->
   <div id="admin-pin-modal" class="pin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
@@ -370,7 +383,7 @@
       <h3 id="pin-modal-title" class="title-script" style="font-size:2.2rem; margin-bottom:6px;">Acceso Admin</h3>
       <p style="font-size:0.88rem; color:var(--olive-dark); margin-bottom:14px;">Ingresa la contraseña para continuar</p>
       <input type="password" id="admin-pin-input" placeholder="Contraseña" autocomplete="off" style="width:100%; padding:12px 14px; border:1.5px solid rgba(107,116,86,0.4); border-radius:12px; font-size:1rem; text-align:center; margin-bottom:10px;">
-      <p id="admin-pin-error" class="hidden" style="color:#b04b4b; font-size:0.82rem; margin-bottom:10px;">Contraseña incorrecta</p>
+      <p id="admin-pin-error" class="hidden" style="color:#6E5648; font-size:0.82rem; margin-bottom:10px;">Contraseña incorrecta</p>
       <div style="display:flex; gap:10px; justify-content:center;">
         <button type="button" id="btn-pin-cancel" class="btn-outline" style="flex:1;">Cancelar</button>
         <button type="button" id="btn-pin-submit" class="btn-primary" style="flex:1;">Entrar</button>
@@ -492,6 +505,23 @@
       });
 
       updateFullscreenButtons();
+      window.enterFullscreen = enterFullscreen;
+      window.updateFullscreenButtons = updateFullscreenButtons;
+
+      // Menú de vistas colapsable (píldora con ojo)
+      const viewMenu = document.getElementById("view-menu");
+      const viewMenuToggle = document.getElementById("view-menu-toggle");
+      function setViewMenuOpen(open) {
+        viewMenu?.classList.toggle("open", open);
+        viewMenuToggle?.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+      viewMenuToggle?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setViewMenuOpen(!viewMenu.classList.contains("open"));
+      });
+      document.addEventListener("click", (e) => {
+        if (viewMenu && !viewMenu.contains(e.target)) setViewMenuOpen(false);
+      });
 
       const ADMIN_PASS = "AlejaJuanse2027";
       const AUTH_KEY = "karaoke_admin_ok";
@@ -514,11 +544,12 @@
         modal.dataset.redirect = redirectOnCancel ? "1" : "0";
       }
 
-      document.querySelectorAll('.mode-switcher a[data-mode-switch]').forEach((anchor) => {
+      document.querySelectorAll('.view-menu a[data-mode-switch]').forEach((anchor) => {
         const targetMode = anchor.getAttribute("data-mode-switch");
         if (targetMode === "admin") return;
         anchor.addEventListener("click", (e) => {
           e.preventDefault();
+          setViewMenuOpen(false);
           if (typeof window.setAppModeView === "function") {
             window.setAppModeView(targetMode, true);
           }
@@ -560,6 +591,7 @@
 
       linkAdmin?.addEventListener("click", (e) => {
         e.preventDefault();
+        setViewMenuOpen(false);
         if (sessionStorage.getItem(AUTH_KEY) === "1") {
           if (typeof window.setAppModeView === "function") {
             window.setAppModeView("admin", true);
@@ -575,6 +607,14 @@
         if (e.key === "Enter") checkPin();
       });
     })();
+  </script>
+  <script>
+    // Service worker: guarda imágenes y fuentes locales para que la pantalla siga bien si cae el internet
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("sw.js").catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
