@@ -55,6 +55,7 @@
   <section id="view-tv" class="hidden">
     <div id="tv-player-container">
       <div id="tv-player"></div>
+      <video id="tv-local-video" class="hidden" playsinline controls></video>
       <div id="tv-watermark" class="hidden">A &amp; J</div>
 
       <!-- Pantalla de espera TV -->
@@ -125,7 +126,7 @@
       </div>
       <div class="tablet-idle-actions">
         <button type="button" id="btn-tablet-go-search" class="btn-primary btn-lg">🔍 Buscar canción</button>
-        <button type="button" id="btn-tablet-fullscreen" type="button" class="btn-outline fs-btn">⛶ Pantalla completa</button>
+        <button type="button" id="btn-tablet-fullscreen" class="btn-outline fs-btn">⛶ Pantalla completa</button>
       </div>
     </div>
 
@@ -148,6 +149,8 @@
           <p id="tablet-ready-text" class="tablet-start-text">¿Listos para cantar? Inicia la canción en la TV</p>
           <button type="button" class="btn-primary btn-lg-guest" onclick="tabletStartCurrentSong()">▶️ Iniciar canción en TV</button>
         </div>
+
+        <p id="tablet-mode-badge" style="font-size:0.85rem; opacity:0.8; margin-bottom:8px;">LAN + YouTube activos</p>
 
         <div class="tabs">
           <button type="button" class="tab-btn active" id="tab-search-btn" onclick="switchGuestTab('search')">Buscar canción</button>
@@ -212,6 +215,13 @@
     <div class="card">
       <p class="card-label">Reproduciendo ahora</p>
       <div id="admin-now-playing" class="admin-now-box">Ninguna canción activa</div>
+
+      <div id="admin-sync-status" style="font-size:0.85rem; font-weight:600; margin-bottom:8px;">Verificando LAN...</div>
+
+      <label style="display:flex; align-items:center; gap:8px; margin:8px 0; cursor:pointer; font-size:0.9rem;">
+        <input type="checkbox" id="admin-solo-local-toggle">
+        Modo Solo local (inhabilitar búsqueda en YouTube)
+      </label>
 
       <!-- Barra de progreso del video en curso -->
       <div class="progress-wrapper">
@@ -374,7 +384,7 @@
   <script src="js/tablet.js"></script>
   <script src="js/admin.js"></script>
   <script>
-    // Lógica compartida: Pantalla completa (TV y Tablet) + Doble blindaje anti-bloqueo (WakeLock + NoSleep.js) + contraseña Admin
+    // Lógica compartida: Pantalla completa (TV, Tablet y Teleprompter) + WakeLock/NoSleep + contraseña Admin
     (function () {
       let screenWakeLock = null;
       let noSleep = null;
