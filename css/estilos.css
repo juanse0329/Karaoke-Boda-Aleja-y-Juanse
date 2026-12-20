@@ -13,6 +13,10 @@
   --olive-light: #E4E7DC;
   --text-dark: #383B33;
   --white: #FFFFFF;
+  --brown: #6E5648;
+  --brown-deep: #59463B;
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-border: rgba(107, 116, 86, 0.32);
 }
 
 * {
@@ -213,7 +217,7 @@ body:has(#view-tv:not(.hidden)) .watercolor-bottom-left {
 }
 
 .btn-danger {
-  background: #b04b4b;
+  background: var(--brown);
   color: var(--white);
 }
 
@@ -390,28 +394,8 @@ input[type="password"]:focus {
   object-fit: contain;
 }
 
-.chibi-float {
-  animation: chibiFloat 3.6s ease-in-out infinite;
-}
 
-.chibi-float.delay,
-.chibi-bounce.delay {
-  animation-delay: 1.1s;
-}
-
-.chibi-bounce {
-  animation: chibiBounce 1.8s ease-in-out infinite;
-}
-
-@keyframes chibiFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-10px); }
-}
-
-@keyframes chibiBounce {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-14px); }
-}
+/* Ilustraciones estáticas: sin animación de flotación ni rebote */
 
 .tv-title {
   font-family: 'Cormorant Garamond', Georgia, serif;
@@ -564,18 +548,6 @@ input[type="password"]:focus {
   right: clamp(24px, 7vw, 130px);
 }
 
-.side-chibi-thinking.chibi-float {
-  animation: chibiFloatCenter 3.6s ease-in-out infinite;
-}
-
-.side-chibi-thinking.chibi-float.delay {
-  animation-delay: 1.1s;
-}
-
-@keyframes chibiFloatCenter {
-  0%, 100% { transform: translateY(-50%); }
-  50% { transform: translateY(calc(-50% - 12px)); }
-}
 
 @media (max-width: 1080px) {
   .side-chibi-thinking {
@@ -961,4 +933,252 @@ body:has(#view-teleprompter:not(.hidden)) .watercolor-bottom-left {
   object-fit: contain !important;
   background: #000 !important;
   z-index: 5 !important;
+}
+
+
+/* =====================================================================
+   LÍNEA GRÁFICA — Liquid glass, café oscuro, Alex Brush, menú de vistas
+   (Guía de Línea Gráfica — Karaoke Boda Aleja y Juanse)
+   ===================================================================== */
+
+/* ---------- Título principal: Alex Brush, un solo tono verde oliva ---------- */
+.title-script {
+  font-family: 'Alex Brush', 'Cormorant Garamond', Georgia, cursive;
+  font-weight: 400;
+  font-style: normal;
+  color: var(--olive-main);
+  text-shadow: none;
+  -webkit-text-stroke: 0;
+}
+
+.karaoke-hero-tv,
+.karaoke-hero-tablet {
+  font-family: 'Alex Brush', 'Cormorant Garamond', Georgia, cursive !important;
+  font-style: normal !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.02 !important;
+  color: var(--olive-main) !important;
+  text-shadow: none !important;
+  background: none !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+.karaoke-hero-tv { font-size: clamp(5.2rem, 12.5vw, 15rem) !important; }
+.karaoke-hero-tablet { font-size: clamp(5.4rem, 12.5vw, 10rem) !important; }
+
+/* ---------- Botones liquid glass ---------- */
+.btn-primary,
+.btn-secondary,
+.btn-outline,
+.btn-danger {
+  position: relative;
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+  box-shadow:
+    0 6px 16px rgba(76, 84, 59, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.06);
+  transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.btn-primary:hover,
+.btn-secondary:hover,
+.btn-outline:hover,
+.btn-danger:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 22px rgba(76, 84, 59, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.06);
+}
+
+.btn-primary:active,
+.btn-secondary:active,
+.btn-outline:active,
+.btn-danger:active { transform: translateY(0); }
+
+/* Primario: Olive Liquid Glass */
+.btn-primary {
+  background: linear-gradient(180deg, rgba(139, 149, 115, 0.9), rgba(107, 116, 86, 0.84));
+  color: var(--white);
+  border-color: rgba(255, 255, 255, 0.4);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
+}
+.btn-primary:hover {
+  background: linear-gradient(180deg, rgba(118, 128, 96, 0.95), rgba(76, 84, 59, 0.92));
+}
+/* Botones grandes de portada: versión más clara */
+.btn-primary.btn-lg {
+  background: linear-gradient(180deg, rgba(228, 231, 220, 0.9), rgba(107, 116, 86, 0.32));
+  color: var(--olive-dark);
+  border-color: var(--glass-border);
+  text-shadow: none;
+}
+.btn-primary.btn-lg:hover {
+  background: linear-gradient(180deg, rgba(228, 231, 220, 0.95), rgba(107, 116, 86, 0.46));
+}
+
+/* Secundario: Clear Liquid Glass */
+.btn-secondary,
+.btn-outline {
+  background: var(--glass);
+  color: var(--olive-dark);
+  border: 1px solid var(--glass-border);
+}
+.btn-secondary:hover,
+.btn-outline:hover { background: rgba(255, 255, 255, 0.78); }
+.btn-outline.is-active {
+  background: rgba(107, 116, 86, 0.2);
+  border-color: var(--olive-main);
+}
+
+/* Alerta / detener: Café Oscuro */
+.btn-danger {
+  background: linear-gradient(180deg, rgba(138, 110, 96, 0.92), rgba(110, 86, 72, 0.96));
+  color: var(--white);
+  border-color: rgba(255, 255, 255, 0.3);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.btn-danger:hover {
+  background: linear-gradient(180deg, rgba(110, 86, 72, 0.98), rgba(89, 70, 59, 1));
+}
+
+/* ---------- Sombras elípticas de contacto (generadas por CSS bajo los pies) ---------- */
+img[src*="Ilustraciones/"] {
+  background-repeat: no-repeat;
+  background-image: radial-gradient(ellipse at center, rgba(56, 59, 51, 0.3) 0%, rgba(56, 59, 51, 0.14) 45%, rgba(56, 59, 51, 0) 72%);
+}
+img[src*="Ilustraciones/Aleja"] {
+  background-size: 60% 7%;
+  background-position: 40% 99%;
+}
+img[src*="Ilustraciones/Juanse"] {
+  background-size: 38% 7%;
+  background-position: 50% 99%;
+}
+
+/* ---------- Menú de vistas colapsable (píldora con ojo, inferior izquierda) ---------- */
+.view-menu {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 999;
+  display: flex;
+  align-items: center;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 6px 18px rgba(76, 84, 59, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.view-menu svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.view-menu-toggle,
+.view-menu-items a {
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--olive-dark);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.view-menu-toggle:hover,
+.view-menu-items a:hover { background: rgba(107, 116, 86, 0.16); }
+
+.view-menu-items {
+  display: flex;
+  gap: 4px;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: max-width 320ms ease, opacity 320ms ease, margin 320ms ease;
+}
+
+.view-menu.open .view-menu-items {
+  max-width: 220px;
+  opacity: 1;
+  margin-left: 4px;
+  pointer-events: auto;
+}
+
+/* ---------- Pie de la TV con ícono de tablet ---------- */
+.tv-footer-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.tv-footer-hint .icon-tablet {
+  width: 1.5em;
+  height: 1.5em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Panel Admin: subtítulo y secciones colapsables ---------- */
+#view-admin .header-sub {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.collapsible > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.collapsible > summary::-webkit-details-marker { display: none; }
+
+.collapsible > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin-left: auto;
+  border-right: 2px solid var(--olive-dark);
+  border-bottom: 2px solid var(--olive-dark);
+  transform: rotate(45deg);
+  transition: transform 320ms ease;
+}
+
+.collapsible[open] > summary::after { transform: rotate(-135deg); }
+.collapsible[open] > summary { margin-bottom: 12px; }
+
+.conn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
 }
