@@ -89,13 +89,13 @@ function initAdminAudioControls() {
   KaraokeSync.on("karaoke/settings/waitAudio", (snap) => {
     waitAudioRemoteOn = snap.val() !== false;
     const btn = document.getElementById("btn-admin-wait-audio");
-    if (btn) btn.innerText = waitAudioRemoteOn ? "🎵 Espera (TV): ON" : "🎵 Espera (TV): OFF";
+    if (btn) btn.innerHTML = `${icon("note")}<span>Espera (TV): ${waitAudioRemoteOn ? "ON" : "OFF"}</span>`;
   });
 
   KaraokeSync.on("karaoke/settings/applauseAudio", (snap) => {
     applauseAudioRemoteOn = snap.val() !== false;
     const btn = document.getElementById("btn-admin-applause-audio");
-    if (btn) btn.innerText = applauseAudioRemoteOn ? "👏 Aplausos (TV): ON" : "👏 Aplausos (TV): OFF";
+    if (btn) btn.innerHTML = `👏 <span>Aplausos (TV): ${applauseAudioRemoteOn ? "ON" : "OFF"}</span>`;
   });
 
   KaraokeSync.on("karaoke/settings/audioVolume", (snap) => {
@@ -279,7 +279,7 @@ function sendCommand(action, value = null) { KaraokeSync.sendCommand(action, val
 function stopAndGoToNextTurn() { sendCommand("stopNext", null); }
 const pushVolume = throttleTrailing((num) => sendCommand("volume", num), 150);
 function setVolume(val) { document.getElementById("admin-volume-val").innerText = val + "%"; pushVolume(Number(val)); }
-function toggleMute() { isMuted = !isMuted; document.getElementById("btn-mute").innerText = isMuted ? "🔇" : "🔊"; sendCommand("mute", isMuted); }
+function toggleMute() { isMuted = !isMuted; document.getElementById("btn-mute").innerHTML = icon(isMuted ? "mute" : "volume"); sendCommand("mute", isMuted); }
 function cancelCurrentAndIdle() { KaraokeSync.setCurrent(null); KaraokeSync.setProgress(null); sendCommand("idle"); }
 function removeFromQueue(id) { KaraokeSync.removeQueueItem(id); }
 

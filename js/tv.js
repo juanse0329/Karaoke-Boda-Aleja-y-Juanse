@@ -376,7 +376,7 @@ function initTV() {
     if (qDiv) {
       qDiv.innerHTML = items.length
         ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${escapeHtml(it.singer)}</strong><br>${escapeHtml(it.title)}</div>`).join("")
-        : "<p style='opacity:0.65;'>La fila está vacía</p>";
+        : emptyQueueHtml();
     }
 
     if (tvUnlocked && !isTransitioning && !waitingForManualPlay && !currentSongMeta && entries.length > 0) {

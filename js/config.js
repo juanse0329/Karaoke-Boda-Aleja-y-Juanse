@@ -854,3 +854,30 @@ window.addEventListener("popstate", () => {
 window.addEventListener("DOMContentLoaded", () => {
   setAppModeView(APP_MODE, false);
 });
+
+// ---- Íconos SVG (sprite en index.html) y estado vacío de la cola ----
+function icon(id) {
+  return `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+}
+function emptyQueueHtml() {
+  return `<div class="queue-empty"><span class="queue-empty-ic">${icon("notes-leaf")}</span><strong>La fila está vacía</strong><small>¡Sé el primero en anotarte!</small></div>`;
+}
+window.icon = icon;
+window.emptyQueueHtml = emptyQueueHtml;
+
+// ---- Animación liquid glass al presionar botones ----
+(function bindLiquidPress() {
+  const SEL = ".btn-primary,.btn-secondary,.btn-outline,.btn-danger,.tab-btn,.fs-btn,.view-menu-toggle,.view-menu-items a";
+  document.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest ? e.target.closest(SEL) : null;
+    if (!el || el.disabled) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--px", ((e.clientX - r.left) / Math.max(r.width, 1)) * 100 + "%");
+    el.style.setProperty("--py", ((e.clientY - r.top) / Math.max(r.height, 1)) * 100 + "%");
+    el.classList.remove("lg-press");
+    void el.offsetWidth;
+    el.classList.add("lg-press");
+    clearTimeout(el._lgT);
+    el._lgT = setTimeout(() => el.classList.remove("lg-press"), 700);
+  }, { passive: true });
+})();

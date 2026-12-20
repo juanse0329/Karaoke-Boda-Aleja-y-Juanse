@@ -99,7 +99,7 @@ function initTeleprompter() {
   const btnStart = document.getElementById("btn-tp-start-audio");
   if (btnStart && !btnStart.dataset.bound) {
     btnStart.dataset.bound = "true";
-    btnStart.textContent = "⛶ Activar espejo en pantalla completa";
+    btnStart.innerHTML = `${icon("fullscreen")}<span>Activar espejo en pantalla completa</span>`;
     btnStart.addEventListener("click", () => {
       if (typeof enterFullscreen === "function") enterFullscreen();
       renderTpMirror();
@@ -119,7 +119,7 @@ function initTeleprompter() {
     if (qDiv) {
       qDiv.innerHTML = items.length
         ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${escapeHtml(it.singer)}</strong><br>${escapeHtml(it.title)}</div>`).join("")
-        : "<p style='opacity:0.65;'>La fila está vacía</p>";
+        : emptyQueueHtml();
     }
   });
 
