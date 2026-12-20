@@ -201,10 +201,6 @@ body:has(#view-tv:not(.hidden)) .watercolor-bottom-left {
   color: var(--white);
 }
 
-.btn-primary:hover {
-  background: var(--olive-dark);
-}
-
 .btn-secondary {
   background: var(--olive-light);
   color: var(--olive-dark);
@@ -935,11 +931,20 @@ body:has(#view-teleprompter:not(.hidden)) .watercolor-bottom-left {
   z-index: 5 !important;
 }
 
-
 /* =====================================================================
    LÍNEA GRÁFICA — Liquid glass, café oscuro, Alex Brush, menú de vistas
    (Guía de Línea Gráfica — Karaoke Boda Aleja y Juanse)
    ===================================================================== */
+
+/* ---------- Íconos SVG ---------- */
+.ic {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  display: inline-block;
+  vertical-align: -0.18em;
+  overflow: visible;
+}
 
 /* ---------- Título principal: Alex Brush, un solo tono verde oliva ---------- */
 .title-script {
@@ -967,97 +972,323 @@ body:has(#view-teleprompter:not(.hidden)) .watercolor-bottom-left {
 .karaoke-hero-tv { font-size: clamp(5.2rem, 12.5vw, 15rem) !important; }
 .karaoke-hero-tablet { font-size: clamp(5.4rem, 12.5vw, 10rem) !important; }
 
-/* ---------- Botones liquid glass ---------- */
+/* =====================================================================
+   BOTONES LIQUID GLASS
+   Cada variante solo define variables; la construcción del vidrio es común.
+   ===================================================================== */
 .btn-primary,
 .btn-secondary,
 .btn-outline,
-.btn-danger {
+.btn-danger,
+.tab-btn,
+.fs-btn {
+  --lg-fill: rgba(255, 255, 255, 0.6);
+  --lg-top: rgba(255, 255, 255, 0.78);
+  --lg-text: #5B6348;
+  --lg-edge: rgba(107, 116, 86, 0.26);
+  --lg-rim: rgba(255, 255, 255, 0.62);
+  --lg-drop: rgba(76, 84, 59, 0.16);
+  --lg-shade: rgba(107, 116, 86, 0.16);
+  --lg-radius: 14px;
+
   position: relative;
-  border: 1px solid var(--glass-border);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  border-radius: var(--lg-radius);
+  border: 1px solid var(--lg-edge);
+  background-color: var(--lg-fill);
+  background-image: linear-gradient(180deg, var(--lg-top) 0%, rgba(255, 255, 255, 0.14) 46%, rgba(255, 255, 255, 0) 52%, rgba(255, 255, 255, 0.1) 100%);
+  color: var(--lg-text);
+  font-weight: 600;
+  letter-spacing: 0.01em;
   box-shadow:
-    0 6px 16px rgba(76, 84, 59, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.65),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.06);
-  transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+    0 0 0 2px var(--lg-rim),
+    0 8px 18px var(--lg-drop),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.9),
+    inset 0 -3px 6px var(--lg-shade);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  transition: transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1), background-color 0.25s ease, box-shadow 0.25s ease, color 0.2s ease, border-color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Destello que se expande desde el punto presionado */
+.btn-primary::after,
+.btn-secondary::after,
+.btn-outline::after,
+.btn-danger::after,
+.tab-btn::after,
+.fs-btn::after,
+.view-menu-toggle::after,
+.view-menu-items a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  mix-blend-mode: screen;
+  opacity: 0;
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.5) 22%, rgba(255, 255, 255, 0) 60%);
+  transform-origin: var(--px, 50%) var(--py, 50%);
+}
+
+.lg-press::after { animation: lgRipple 0.7s ease-out; }
+.lg-press { animation: lgSpring 0.55s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes lgRipple {
+  0% { opacity: 0.95; transform: scale(0.2); }
+  100% { opacity: 0; transform: scale(2.6); }
+}
+
+/* El vidrio se aplasta al presionar y rebota como un líquido */
+@keyframes lgSpring {
+  0% { transform: scale(1, 1); }
+  16% { transform: scale(0.955, 0.9); }
+  52% { transform: scale(1.035, 1.07); }
+  78% { transform: scale(0.992, 0.99); }
+  100% { transform: scale(1, 1); }
 }
 
 .btn-primary:hover,
 .btn-secondary:hover,
 .btn-outline:hover,
-.btn-danger:hover {
+.btn-danger:hover,
+.tab-btn:hover,
+.fs-btn:hover {
   transform: translateY(-1px);
-  box-shadow:
-    0 10px 22px rgba(76, 84, 59, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.06);
 }
 
 .btn-primary:active,
 .btn-secondary:active,
 .btn-outline:active,
-.btn-danger:active { transform: translateY(0); }
+.btn-danger:active,
+.tab-btn:active,
+.fs-btn:active {
+  transform: scale(0.97);
+  box-shadow:
+    0 0 0 2px var(--lg-rim),
+    0 3px 8px var(--lg-drop),
+    inset 0 2px 8px var(--lg-shade),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.5);
+}
 
-/* Primario: Olive Liquid Glass */
+.btn-block { display: flex; width: 100%; }
+
+/* Botones de portada y pantalla completa: forma de píldora */
+.btn-lg,
+.fs-btn,
+.tab-btn { --lg-radius: 999px; }
+
+/* Primario (Olive Liquid Glass): botones de acción */
 .btn-primary {
-  background: linear-gradient(180deg, rgba(139, 149, 115, 0.9), rgba(107, 116, 86, 0.84));
-  color: var(--white);
-  border-color: rgba(255, 255, 255, 0.4);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
+  --lg-fill: rgba(107, 116, 86, 0.88);
+  --lg-top: rgba(255, 255, 255, 0.44);
+  --lg-text: #FFFFFF;
+  --lg-edge: rgba(76, 84, 59, 0.5);
+  --lg-rim: rgba(255, 255, 255, 0.45);
+  --lg-drop: rgba(76, 84, 59, 0.3);
+  --lg-shade: rgba(35, 42, 24, 0.32);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
 }
-.btn-primary:hover {
-  background: linear-gradient(180deg, rgba(118, 128, 96, 0.95), rgba(76, 84, 59, 0.92));
-}
-/* Botones grandes de portada: versión más clara */
+.btn-primary:hover { --lg-fill: rgba(96, 105, 76, 0.9); }
+.btn-primary:active { --lg-fill: rgba(88, 97, 69, 0.92); }
+
+/* Primario claro: botones grandes de portada (Activar Pantalla, Buscar canción) */
 .btn-primary.btn-lg {
-  background: linear-gradient(180deg, rgba(228, 231, 220, 0.9), rgba(107, 116, 86, 0.32));
-  color: var(--olive-dark);
-  border-color: var(--glass-border);
+  --lg-fill: rgba(236, 239, 228, 0.8);
+  --lg-top: rgba(255, 255, 255, 0.9);
+  --lg-text: #6B7456;
+  --lg-edge: rgba(107, 116, 86, 0.3);
+  --lg-rim: rgba(255, 255, 255, 0.72);
+  --lg-drop: rgba(76, 84, 59, 0.18);
+  --lg-shade: rgba(107, 116, 86, 0.22);
   text-shadow: none;
 }
-.btn-primary.btn-lg:hover {
-  background: linear-gradient(180deg, rgba(228, 231, 220, 0.95), rgba(107, 116, 86, 0.46));
-}
+.btn-primary.btn-lg:hover { --lg-fill: rgba(208, 215, 192, 0.88); --lg-edge: rgba(107, 116, 86, 0.55); --lg-text: #4C543B; }
+.btn-primary.btn-lg:active { --lg-fill: rgba(184, 194, 160, 0.92); --lg-text: #4C543B; }
 
-/* Secundario: Clear Liquid Glass */
+/* Secundario (Clear Liquid Glass) */
 .btn-secondary,
 .btn-outline {
-  background: var(--glass);
-  color: var(--olive-dark);
-  border: 1px solid var(--glass-border);
+  --lg-fill: rgba(255, 255, 255, 0.62);
+  --lg-text: #5B6348;
 }
 .btn-secondary:hover,
-.btn-outline:hover { background: rgba(255, 255, 255, 0.78); }
-.btn-outline.is-active {
-  background: rgba(107, 116, 86, 0.2);
-  border-color: var(--olive-main);
-}
+.btn-outline:hover { --lg-fill: rgba(255, 255, 255, 0.9); --lg-edge: rgba(107, 116, 86, 0.42); --lg-text: #4C543B; }
+.btn-secondary:active,
+.btn-outline:active { --lg-fill: rgba(222, 226, 211, 0.92); --lg-shade: rgba(107, 116, 86, 0.3); }
+.btn-outline.is-active { --lg-fill: rgba(222, 226, 211, 0.92); --lg-edge: rgba(107, 116, 86, 0.6); --lg-text: #4C543B; }
 
-/* Alerta / detener: Café Oscuro */
+/* Alerta / detener: Café Oscuro #6E5648 (hover #59463B) */
 .btn-danger {
-  background: linear-gradient(180deg, rgba(138, 110, 96, 0.92), rgba(110, 86, 72, 0.96));
-  color: var(--white);
-  border-color: rgba(255, 255, 255, 0.3);
+  --lg-fill: rgba(110, 86, 72, 0.94);
+  --lg-top: rgba(255, 255, 255, 0.34);
+  --lg-text: #FFFFFF;
+  --lg-edge: rgba(89, 70, 59, 0.62);
+  --lg-rim: rgba(255, 255, 255, 0.34);
+  --lg-drop: rgba(89, 70, 59, 0.36);
+  --lg-shade: rgba(40, 28, 22, 0.42);
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
 }
-.btn-danger:hover {
-  background: linear-gradient(180deg, rgba(110, 86, 72, 0.98), rgba(89, 70, 59, 1));
+.btn-danger:hover { --lg-fill: rgba(89, 70, 59, 0.97); }
+.btn-danger:active { --lg-fill: rgba(70, 55, 46, 0.99); }
+
+/* Pestañas: pista de vidrio con píldoras */
+.tabs {
+  padding: 6px;
+  gap: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.38);
+  border: 1px solid rgba(107, 116, 86, 0.18);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5), inset 0 2px 6px rgba(107, 116, 86, 0.14);
 }
+.tab-btn { font-size: 1.05rem; }
+.tab-btn.active {
+  --lg-fill: rgba(107, 116, 86, 0.88);
+  --lg-top: rgba(255, 255, 255, 0.44);
+  --lg-text: #FFFFFF;
+  --lg-edge: rgba(76, 84, 59, 0.5);
+  --lg-rim: rgba(255, 255, 255, 0.45);
+  --lg-drop: rgba(76, 84, 59, 0.3);
+  --lg-shade: rgba(35, 42, 24, 0.32);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
+}
+
+.btn-primary.btn-lg-guest,
+.btn-outline.btn-lg-guest { --lg-radius: 14px; }
+
+/* ---------- Tarjetas, barras e inputs de cristal ---------- */
+.card,
+.tablet-start-bar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.58));
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 22px;
+  box-shadow:
+    0 14px 34px rgba(76, 84, 59, 0.11),
+    0 0 0 1px rgba(107, 116, 86, 0.07),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 6px rgba(107, 116, 86, 0.06);
+}
+
+.tablet-start-bar { border-radius: 18px; }
+
+input[type="text"],
+input[type="password"] {
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(107, 116, 86, 0.24);
+  border-radius: 14px;
+  box-shadow: inset 0 2px 5px rgba(107, 116, 86, 0.08), 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus {
+  border-color: var(--olive-main);
+  box-shadow: 0 0 0 3px rgba(107, 116, 86, 0.16), inset 0 2px 5px rgba(107, 116, 86, 0.06);
+}
+
+.search-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.search-field .ic {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1.2rem;
+  height: 1.2rem;
+  color: #7A8268;
+  pointer-events: none;
+}
+.search-field input { padding-left: 46px; }
+
+/* Sliders y casillas en verde oliva */
+input[type="checkbox"] { accent-color: var(--olive-main); }
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 24px;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  accent-color: var(--olive-main);
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, rgba(107, 116, 86, 0.5), rgba(107, 116, 86, 0.2));
+  box-shadow: inset 0 1px 2px rgba(76, 84, 59, 0.25);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #9AA382, #6B7456 70%);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 6px rgba(76, 84, 59, 0.4);
+}
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(107, 116, 86, 0.28);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #6B7456;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+}
+
+/* ---------- Panel Admin ---------- */
+#view-admin .header-sub {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+#view-admin .card-label {
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  color: var(--text-dark);
+}
+.progress-wrapper {
+  background: rgba(236, 238, 229, 0.7);
+  border: 1px solid rgba(107, 116, 86, 0.16);
+  border-radius: 16px;
+}
+.admin-controls { gap: 12px; }
+.admin-controls .btn-primary,
+.admin-controls .btn-secondary,
+.admin-controls .btn-outline,
+.admin-controls .btn-danger { min-height: 46px; }
 
 /* ---------- Sombras elípticas de contacto (generadas por CSS bajo los pies) ---------- */
 img[src*="Ilustraciones/"] {
   background-repeat: no-repeat;
   background-image: radial-gradient(ellipse at center, rgba(56, 59, 51, 0.3) 0%, rgba(56, 59, 51, 0.14) 45%, rgba(56, 59, 51, 0) 72%);
 }
-img[src*="Ilustraciones/Aleja"] {
-  background-size: 60% 7%;
-  background-position: 40% 99%;
-}
-img[src*="Ilustraciones/Juanse"] {
-  background-size: 38% 7%;
-  background-position: 50% 99%;
-}
+img[src*="Ilustraciones/Aleja"] { background-size: 60% 7%; background-position: 40% 99%; }
+img[src*="Ilustraciones/Juanse"] { background-size: 38% 7%; background-position: 50% 99%; }
+
+/* ---------- Capas: las partículas van detrás de ilustraciones, textos y botones ---------- */
+.tv-particles { z-index: 1; }
+.tv-overlay-screen > *:not(.tv-particles) { position: relative; z-index: 2; }
+
+/* En la tablet solo van las ondas de fondo, sin partículas */
+body:has(#view-guest:not(.hidden)) #particlesContainer { display: none; }
 
 /* ---------- Menú de vistas colapsable (píldora con ojo, inferior izquierda) ---------- */
 .view-menu {
@@ -1069,11 +1300,12 @@ img[src*="Ilustraciones/Juanse"] {
   align-items: center;
   padding: 5px;
   border-radius: 999px;
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
-  backdrop-filter: blur(12px) saturate(150%);
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 6px 18px rgba(76, 84, 59, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  background-color: rgba(255, 255, 255, 0.55);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.1) 55%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid rgba(107, 116, 86, 0.26);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55), 0 8px 20px rgba(76, 84, 59, 0.18), inset 0 1.5px 1px rgba(255, 255, 255, 0.9), inset 0 -2px 5px rgba(107, 116, 86, 0.14);
 }
 
 .view-menu svg {
@@ -1081,19 +1313,22 @@ img[src*="Ilustraciones/Juanse"] {
   height: 20px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .view-menu-toggle,
 .view-menu-items a {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   width: 38px;
   height: 38px;
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--olive-dark);
+  color: #5B6348;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -1121,6 +1356,65 @@ img[src*="Ilustraciones/Juanse"] {
   pointer-events: auto;
 }
 
+/* ---------- Barra lateral de la TV / teleprompter: cristal con sombras ---------- */
+#tv-sidebar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(244, 246, 237, 0.78)) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  border-left: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: -16px 0 44px rgba(76, 84, 59, 0.12), inset 1px 0 0 rgba(107, 116, 86, 0.14) !important;
+}
+
+.sidebar-label {
+  font-size: clamp(0.7rem, 0.82vw, 0.95rem);
+  letter-spacing: 0.14em;
+  font-weight: 600;
+  color: #6B7456;
+}
+.sidebar-label.with-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sidebar-label.with-line::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(107, 116, 86, 0.3), rgba(107, 116, 86, 0));
+}
+
+.sidebar-now,
+.tv-queue-item,
+.queue-empty {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.78));
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 16px;
+  box-shadow: 0 8px 20px rgba(76, 84, 59, 0.12), 0 0 0 1px rgba(107, 116, 86, 0.08), inset 0 1.5px 0 #fff;
+}
+
+.queue-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  padding: clamp(16px, 1.8vw, 26px) 14px;
+  font-size: clamp(0.85rem, 1vw, 1.15rem);
+  color: var(--text-dark);
+}
+.queue-empty small { font-size: 0.82em; color: #6B7456; }
+.queue-empty-ic {
+  width: clamp(46px, 4vw, 64px);
+  height: clamp(46px, 4vw, 64px);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #6B7456;
+  background: radial-gradient(circle at 50% 35%, #fff, rgba(228, 231, 220, 0.8));
+  box-shadow: 0 4px 12px rgba(76, 84, 59, 0.12), inset 0 1px 0 #fff;
+}
+.queue-empty-ic .ic { width: 58%; height: 58%; }
+
 /* ---------- Pie de la TV con ícono de tablet ---------- */
 .tv-footer-hint {
   display: flex;
@@ -1129,7 +1423,6 @@ img[src*="Ilustraciones/Juanse"] {
   gap: 10px;
   text-align: left;
 }
-
 .tv-footer-hint .icon-tablet {
   width: 1.5em;
   height: 1.5em;
@@ -1141,14 +1434,7 @@ img[src*="Ilustraciones/Juanse"] {
   stroke-linejoin: round;
 }
 
-/* ---------- Panel Admin: subtítulo y secciones colapsables ---------- */
-#view-admin .header-sub {
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-  font-size: 0.78rem;
-  font-weight: 500;
-}
-
+/* ---------- Secciones colapsables del Admin ---------- */
 .collapsible > summary {
   cursor: pointer;
   list-style: none;
@@ -1158,9 +1444,7 @@ img[src*="Ilustraciones/Juanse"] {
   gap: 8px;
   margin: 0;
 }
-
 .collapsible > summary::-webkit-details-marker { display: none; }
-
 .collapsible > summary::after {
   content: "";
   width: 8px;
@@ -1172,13 +1456,31 @@ img[src*="Ilustraciones/Juanse"] {
   transform: rotate(45deg);
   transition: transform 320ms ease;
 }
-
 .collapsible[open] > summary::after { transform: rotate(-135deg); }
 .collapsible[open] > summary { margin-bottom: 12px; }
 
 .conn-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-press, .lg-press::after { animation: none; }
+}
+
+/* ---------- Ajustes finos ---------- */
+.tab-btn {
+  font-family: 'Montserrat', sans-serif;
+  display: flex;
+  gap: 0;
+}
+.search-field input[type="text"] { padding-left: 48px !important; }
+.tv-queue-list { padding: 4px 6px 18px; margin: 0 -6px; }
+
+.guest-header .title-script,
+#view-admin .title-script {
+  font-size: clamp(2.8rem, 4.6vw, 3.6rem);
+  line-height: 1;
 }
