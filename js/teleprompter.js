@@ -42,7 +42,7 @@ function renderTpMirror() {
     return;
   }
 
-  if (nowEl) nowEl.innerHTML = `<strong>${cur.singer || "Invitado"}</strong><br>${cur.title || ""}`;
+  if (nowEl) nowEl.innerHTML = `<strong>${escapeHtml(cur.singer || "Invitado")}</strong><br>${escapeHtml(cur.title || "")}`;
 
   const isActiveVideo =
     prog &&
@@ -62,8 +62,9 @@ function renderTpMirror() {
     if (statusEl) {
       statusEl.innerText = prog.playerState === 2 ? "En pausa en TV" : "En vivo en TV (sin audio)";
     }
-    if (thumbEl && cur.videoId) {
-      thumbEl.src = `https://img.youtube.com/vi/${cur.videoId}/hqdefault.jpg`;
+    if (thumbEl) {
+      const isYt = cur.videoId && cur.source !== "local" && !String(cur.videoId).startsWith("local_");
+      thumbEl.src = isYt ? `https://img.youtube.com/vi/${cur.videoId}/hqdefault.jpg` : (cur.thumb || "icons/icon-192.png");
     }
 
     const duration = Number(prog.duration) || 0;
@@ -105,28 +106,29 @@ function initTeleprompter() {
     });
   }
 
-  if (tpInitialized || typeof db === "undefined") {
+  if (tpInitialized) {
     renderTpMirror();
     return;
   }
   tpInitialized = true;
 
-  db.ref("karaoke/queue").on("value", (snap) => {
+  // Usa KaraokeSync para funcionar igual en modo Nube y en modo LAN
+  KaraokeSync.on("karaoke/queue", (snap) => {
     const items = Object.values(snap.val() || {}).sort((a, b) => (a.order || 0) - (b.order || 0));
     const qDiv = document.getElementById("tp-queue");
     if (qDiv) {
       qDiv.innerHTML = items.length
-        ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${it.singer}</strong><br>${it.title}</div>`).join("")
+        ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${escapeHtml(it.singer)}</strong><br>${escapeHtml(it.title)}</div>`).join("")
         : "<p style='opacity:0.65;'>La fila está vacía</p>";
     }
   });
 
-  db.ref("karaoke/current").on("value", (snap) => {
+  KaraokeSync.on("karaoke/current", (snap) => {
     tpLastSong = snap.val();
     renderTpMirror();
   });
 
-  db.ref("karaoke/progress").on("value", (snap) => {
+  KaraokeSync.on("karaoke/progress", (snap) => {
     tpLastProgress = snap.val();
     renderTpMirror();
   });

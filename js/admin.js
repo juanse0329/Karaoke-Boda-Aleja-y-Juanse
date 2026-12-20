@@ -6,6 +6,30 @@ let soloLocalOn = false;
 let adminLatestCurrent = null;
 let adminLatestQueue = {};
 let adminLatestHistory = {};
+let adminListenersBound = false;
+
+function throttleTrailing(fn, ms) {
+  let last = 0;
+  let timer = null;
+  let pendingArgs = null;
+  return function (...args) {
+    const now = Date.now();
+    if (now - last >= ms) {
+      last = now;
+      fn(...args);
+      return;
+    }
+    pendingArgs = args;
+    if (!timer) {
+      timer = setTimeout(() => {
+        timer = null;
+        last = Date.now();
+        if (pendingArgs) fn(...pendingArgs);
+        pendingArgs = null;
+      }, ms - (now - last));
+    }
+  };
+}
 
 function formatTime(sec) {
   const total = Math.max(0, Math.floor(Number(sec) || 0));
@@ -23,6 +47,42 @@ function renderSyncStatusBadge(status) {
     : (status.wanOnline ? "Firebase OK" : "Sin WAN");
   const searchTag = status.soloLocalManual ? " • Buscador: Solo local" : "";
   el.innerText = `${modeLabel} • ${conn}${searchTag}`;
+  el.style.color = status.manualMode === "lan" && !status.lanReachable ? "#6E5648" : "";
+
+  const btnCloud = document.getElementById("btn-mode-cloud");
+  const btnLan = document.getElementById("btn-mode-lan");
+  if (btnCloud) btnCloud.classList.toggle("is-active", status.manualMode !== "lan");
+  if (btnLan) btnLan.classList.toggle("is-active", status.manualMode === "lan");
+}
+
+function initAdminConnection() {
+  const urlInput = document.getElementById("admin-lan-url");
+  if (urlInput && !urlInput.dataset.filled) {
+    urlInput.dataset.filled = "true";
+    urlInput.value = typeof window.getLanServerUrl === "function" ? window.getLanServerUrl() : "";
+  }
+  const btnCloud = document.getElementById("btn-mode-cloud");
+  const btnLan = document.getElementById("btn-mode-lan");
+  const btnSave = document.getElementById("btn-lan-save");
+  if (btnCloud && !btnCloud.dataset.bound) {
+    btnCloud.dataset.bound = "true";
+    btnCloud.addEventListener("click", () => applyManualMode("cloud"));
+  }
+  if (btnLan && !btnLan.dataset.bound) {
+    btnLan.dataset.bound = "true";
+    btnLan.addEventListener("click", () => applyManualMode("lan"));
+  }
+  if (btnSave && !btnSave.dataset.bound) {
+    btnSave.dataset.bound = "true";
+    btnSave.addEventListener("click", () => {
+      if (urlInput && typeof window.setLanServerUrl === "function") {
+        urlInput.value = window.setLanServerUrl(urlInput.value);
+      }
+      const st = KaraokeSync.getStatus();
+      if (st.manualMode === "lan") KaraokeSync.setMode("lan");
+      else KaraokeSync.checkLanHealth(true);
+    });
+  }
 }
 
 function initAdminAudioControls() {
@@ -58,11 +118,8 @@ function initAdminAudioControls() {
 }
 
 function applyManualMode(mode) {
-  const normalized = mode === "lan" ? "lan" : "cloud";
-  KaraokeSync.setMode(normalized);
-  if (typeof db !== "undefined" && typeof HAS_FIREBASE !== "undefined" && HAS_FIREBASE) {
-    db.ref("karaoke/settings/manualMode").set(normalized).catch(() => {});
-  }
+  // setMode ya publica el modo en Firebase para que los demás dispositivos lo sigan
+  KaraokeSync.setMode(mode === "lan" ? "lan" : "cloud");
 }
 
 function setSoloLocalEmergency(enabled) {
@@ -85,20 +142,20 @@ function toggleApplauseAudio() {
 }
 
 function triggerApplauseAudio() {
-  if (KaraokeSync.getStatus().manualMode !== "lan") {
-    db.ref("karaoke/audioCommand").set({ action: "applause", ts: Date.now() }).catch(() => {});
-  }
+  KaraokeSync.sendAudioCommand("applause");
 }
+
+const pushAudioVolume = throttleTrailing((num) => KaraokeSync.setSetting("audioVolume", num), 200);
 
 function setAudioVolume(val) {
   const num = Math.max(0, Math.min(100, Number(val) || 0));
   const label = document.getElementById("admin-audio-volume-val");
   if (label) label.innerText = num + "%";
-  KaraokeSync.setSetting("audioVolume", num);
+  pushAudioVolume(num);
 }
 
 function initAdmin() {
-  initAdminAudioControls();
+  initAdminConnection();
 
   const soloToggle = document.getElementById("admin-solo-local-toggle");
   if (soloToggle && !soloToggle.dataset.bound) {
@@ -115,6 +172,11 @@ function initAdmin() {
     });
     autoToggle.addEventListener("change", (e) => KaraokeSync.setSetting("autoStart", e.target.checked));
   }
+
+  // Los listeners de datos se registran una sola vez, aunque se cambie de vista varias veces
+  if (adminListenersBound) return;
+  adminListenersBound = true;
+  initAdminAudioControls();
 
   KaraokeSync.on("karaoke/current", (snap) => {
     const cur = snap.val();
@@ -153,12 +215,12 @@ function initAdmin() {
     const st = KaraokeSync.getStatus();
     qDiv.innerHTML = entries.map(([id, item], idx) => {
       const isLocal = item.source === "local" || String(item.videoId || "").startsWith("local_");
-      const offlineTag = (!isLocal && !st.wanOnline && st.manualMode !== "lan") ? " • <span style='color:#a84444;'>Sin conexión</span>" : "";
+      const offlineTag = (!isLocal && !st.wanOnline && st.manualMode !== "lan") ? " • <span style='color:#6E5648;'>Sin conexión</span>" : "";
       return `
         <div class="queue-item">
           <div class="result-info">
-            <div class="result-title">${idx + 1}. ${item.title}</div>
-            <div class="result-meta">${item.singer} (${isLocal ? "Local" : "YouTube"})${offlineTag}</div>
+            <div class="result-title">${idx + 1}. ${escapeHtml(item.title)}</div>
+            <div class="result-meta">${escapeHtml(item.singer)} (${isLocal ? "Local" : "YouTube"})${offlineTag}</div>
           </div>
           <div class="queue-actions">
             ${idx > 0 ? `<button type="button" class="btn-secondary" onclick="moveQueueItem('${id}', -1)">↑</button>` : ""}
@@ -168,7 +230,7 @@ function initAdmin() {
         </div>`;
     }).join("");
     if (sDiv) {
-      sDiv.innerHTML = [...new Set(entries.map(([, item]) => item.singer))].map((s) => `<span class="singer-pill">🎤 ${s}</span>`).join("");
+      sDiv.innerHTML = [...new Set(entries.map(([, item]) => item.singer))].map((s) => `<span class="singer-pill">🎤 ${escapeHtml(s)}</span>`).join("");
     }
   });
 
@@ -184,8 +246,8 @@ function initAdmin() {
     hDiv.innerHTML = entries.map(([id, item]) => `
       <div class="queue-item">
         <div class="result-info">
-          <div class="result-title">${item.title || "Canción"}</div>
-          <div class="result-meta">${item.singer || "Invitado"}</div>
+          <div class="result-title">${escapeHtml(item.title || "Canción")}</div>
+          <div class="result-meta">${escapeHtml(item.singer || "Invitado")}</div>
         </div>
         <div class="queue-actions">
           <button type="button" class="btn-primary" onclick="recallFromHistory('${id}')">↩ Volver a la cola</button>
@@ -199,26 +261,24 @@ function recallFromHistory(id) {
   if (!song) return;
   const now = Date.now();
   KaraokeSync.pushQueueItem({ ...song, order: now, createdAt: now });
-  if (KaraokeSync.getStatus().manualMode !== "lan") {
-    db.ref("karaoke/history/" + id).remove().catch(() => {});
-  }
+  KaraokeSync.removeHistoryItem(id);
 }
 
 function clearHistory() {
   if (!confirm("¿Seguro que quieres borrar todo el historial de canciones?")) return;
-  if (KaraokeSync.getStatus().manualMode !== "lan") {
-    db.ref("karaoke/history").remove().catch(() => {});
-  }
+  KaraokeSync.clearHistory();
 }
 
+function seekDragStart() { isSeeking = true; }
 function seekVideo(val) {
   isSeeking = true;
   sendCommand("seek", Number(val) || 0);
-  setTimeout(() => { isSeeking = false; }, 400);
+  setTimeout(() => { isSeeking = false; }, 600);
 }
 function sendCommand(action, value = null) { KaraokeSync.sendCommand(action, value); }
 function stopAndGoToNextTurn() { sendCommand("stopNext", null); }
-function setVolume(val) { document.getElementById("admin-volume-val").innerText = val + "%"; sendCommand("volume", Number(val)); }
+const pushVolume = throttleTrailing((num) => sendCommand("volume", num), 150);
+function setVolume(val) { document.getElementById("admin-volume-val").innerText = val + "%"; pushVolume(Number(val)); }
 function toggleMute() { isMuted = !isMuted; document.getElementById("btn-mute").innerText = isMuted ? "🔇" : "🔊"; sendCommand("mute", isMuted); }
 function cancelCurrentAndIdle() { KaraokeSync.setCurrent(null); KaraokeSync.setProgress(null); sendCommand("idle"); }
 function removeFromQueue(id) { KaraokeSync.removeQueueItem(id); }
@@ -230,9 +290,12 @@ function moveQueueItem(id, direction) {
   if (idx < 0 || swapIdx < 0 || swapIdx >= entries.length) return;
   const [idA, a] = entries[idx];
   const [idB, b] = entries[swapIdx];
+  let orderA = Number.isFinite(a.order) ? a.order : idx;
+  let orderB = Number.isFinite(b.order) ? b.order : swapIdx;
+  if (orderA === orderB) { orderA = idx; orderB = swapIdx; }
   const nextQueue = { ...(adminLatestQueue || {}) };
-  nextQueue[idA] = { ...a, order: b.order || swapIdx };
-  nextQueue[idB] = { ...b, order: a.order || idx };
+  nextQueue[idA] = { ...a, order: orderB };
+  nextQueue[idB] = { ...b, order: orderA };
   KaraokeSync.setQueue(nextQueue);
 }
 
@@ -253,10 +316,14 @@ function playPrevious() {
   const entries = Object.entries(adminLatestHistory || {});
   if (!entries.length) return;
   const [lastKey, prevSong] = entries[entries.length - 1];
-  KaraokeSync.setCurrent(prevSong);
-  if (KaraokeSync.getStatus().manualMode !== "lan") {
-    db.ref("karaoke/history/" + lastKey).remove().catch(() => {});
+  if (adminLatestCurrent) {
+    // La canción actual no se pierde: vuelve al inicio de la cola
+    const orders = Object.values(adminLatestQueue || {}).map((q) => Number(q.order)).filter(Number.isFinite);
+    const firstOrder = orders.length ? Math.min(...orders) : Date.now();
+    KaraokeSync.pushQueueItem({ ...adminLatestCurrent, order: firstOrder - 1 });
   }
+  KaraokeSync.setCurrent(prevSong);
+  KaraokeSync.removeHistoryItem(lastKey);
 }
 
 function adminAddByUrl() {
