@@ -9,6 +9,33 @@ let tpYt = null;
 let tpYtReady = false;
 let tpYtCreating = false;
 let tpMirrorKey = null;
+const TP_MIRROR_KEY = "karaoke_tp_mirror_v1";
+let tpMirrorEnabled = (() => { try { return localStorage.getItem(TP_MIRROR_KEY) === "1"; } catch (e) { return false; } })();
+let tpFloatTimer = null;
+const TP_SRC_KEY = "karaoke_tp_src_v1";
+let tpSource = (() => { try { return localStorage.getItem(TP_SRC_KEY) === "rtc" ? "rtc" : "yt"; } catch (e) { return "yt"; } })();
+let tpRtcFailedFor = null; // canción para la que el espejo en vivo no conectó (se usa YouTube)
+let tpToastTimer = null;
+
+function tpToast(text) {
+  const el = document.getElementById("tp-toast");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove("hidden");
+  clearTimeout(tpToastTimer);
+  tpToastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
+}
+
+function setTpSource(src) {
+  tpSource = src === "rtc" ? "rtc" : "yt";
+  try { localStorage.setItem(TP_SRC_KEY, tpSource); } catch (e) {}
+  tpRtcFailedFor = null;
+  document.getElementById("tp-src-yt")?.classList.toggle("active", tpSource === "yt");
+  document.getElementById("tp-src-rtc")?.classList.toggle("active", tpSource === "rtc");
+  if (typeof window.rtcViewStop === "function") window.rtcViewStop();
+  tpMirrorKey = null;
+  renderTpMirror();
+}
 let tpProgTs = null;
 let tpProgRecvAt = 0;
 let tpLastSeekAt = 0; // evita saltos en cadena mientras YouTube recarga el buffer
@@ -59,6 +86,9 @@ function ensureTpYt() {
 
 function stopTpMirror() {
   tpMirrorKey = null;
+  if (typeof window.rtcViewStop === "function") window.rtcViewStop();
+  const tt = document.getElementById("tp-toast");
+  if (tt) { delete tt.dataset.okShown; tt.classList.add("hidden"); }
   try { if (tpYtReady) tpYt.stopVideo(); } catch (e) {}
   const v = tpLocalEl();
   if (v) {
@@ -103,6 +133,31 @@ function syncTpMirror(cur, prog) {
   // YouTube
   if (!cur.videoId) return;
   v?.classList.add("hidden");
+
+  // Fuente "Red local en vivo": recibe la pantalla de la TV por WebRTC (sin descargar el video otra vez)
+  if (tpSource === "rtc" && typeof window.rtcViewStart === "function" && tpRtcFailedFor !== `yt:${cur.videoId}`) {
+    iframe?.classList.add("hidden");
+    try { if (tpYtReady) tpYt.stopVideo(); } catch (e) {}
+    const st = window.rtcViewState();
+    if (st === "failed") {
+      tpRtcFailedFor = `yt:${cur.videoId}`;
+      window.rtcViewResetFailure();
+      tpToast("Sin señal en vivo de la TV: usando YouTube");
+      tpMirrorKey = null;
+      setTimeout(renderTpMirror, 0);
+      return;
+    }
+    if (tpMirrorKey !== "rtc") {
+      tpMirrorKey = "rtc";
+      window.rtcViewStart();
+      tpToast("Conectando con la TV…");
+    } else if (st === "connected" && !document.getElementById("tp-toast")?.dataset.okShown) {
+      const t = document.getElementById("tp-toast");
+      if (t) t.dataset.okShown = "1";
+      tpToast("Espejo en vivo conectado");
+    }
+    return;
+  }
   iframe?.classList.remove("hidden");
   ensureTpYt();
   if (!tpYtReady) return;
@@ -141,18 +196,67 @@ function showTpScreen(screen) {
   document.getElementById("tp-watermark")?.classList.add("hidden");
 
   if (screen === "live") {
+    // Espejo de video a pantalla completa
     viewTp?.classList.add("tp-playing", "tp-fullscreen-video");
     document.body.classList.add("video-playing");
-    document.getElementById("tp-live")?.classList.remove("hidden");
     document.getElementById("tp-watermark")?.classList.remove("hidden");
   } else {
     viewTp?.classList.remove("tp-playing", "tp-fullscreen-video");
     document.body.classList.remove("video-playing");
     stopTpMirror();
+    if (screen === "info") document.getElementById("tp-live")?.classList.remove("hidden"); // tarjeta simple (espejo apagado)
     if (screen === "idle") document.getElementById("tp-idle")?.classList.remove("hidden");
     if (screen === "congrats") document.getElementById("tp-congrats")?.classList.remove("hidden");
     if (screen === "next") document.getElementById("tp-next-up")?.classList.remove("hidden");
   }
+}
+
+function isFullscreenNow() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function updateTpToggleUI() {
+  const btn = document.getElementById("btn-tp-start-audio");
+  if (btn) {
+    btn.classList.toggle("is-armed", tpMirrorEnabled);
+    btn.innerHTML = tpMirrorEnabled
+      ? `${icon("check")}<span>Espejo activo · Desactivar</span>`
+      : `${icon("fullscreen")}<span>Activar espejo en pantalla completa</span>`;
+    btn.setAttribute("aria-pressed", tpMirrorEnabled ? "true" : "false");
+  }
+  const live = document.getElementById("btn-tp-live-toggle");
+  if (live) live.innerHTML = `${icon("fullscreen")}<span>Activar espejo de video</span>`;
+  const fl = document.getElementById("tp-mirror-float");
+  if (fl) fl.innerHTML = `${icon("stop")}<span>Desactivar espejo</span>`;
+}
+
+function setTpMirror(on, opts = {}) {
+  tpMirrorEnabled = Boolean(on);
+  try { localStorage.setItem(TP_MIRROR_KEY, tpMirrorEnabled ? "1" : "0"); } catch (e) {}
+  const hint = document.getElementById("tp-fs-hint");
+  if (tpMirrorEnabled) {
+    if (opts.gesture && typeof window.enterFullscreen === "function") window.enterFullscreen();
+    if (hint && opts.gesture) {
+      setTimeout(() => {
+        hint.textContent = isFullscreenNow()
+          ? "Pantalla completa activada. El espejo se mostrará cuando empiece la canción."
+          : "Este navegador no permite pantalla completa desde aquí (en iPhone/iPad usa Compartir → Añadir a pantalla de inicio). El espejo funciona igual.";
+        hint.classList.remove("hidden");
+      }, 350);
+    }
+  } else {
+    if (isFullscreenNow()) {
+      try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+    }
+    if (hint) {
+      hint.textContent = "Espejo desactivado: no se descarga video. Verás una tarjeta con la canción y el tiempo.";
+      hint.classList.remove("hidden");
+    }
+    document.getElementById("tp-mirror-float")?.classList.remove("show");
+  }
+  updateTpToggleUI();
+  tpMirrorKey = null;
+  renderTpMirror();
 }
 
 function renderTpMirror() {
@@ -184,7 +288,7 @@ function renderTpMirror() {
     if (singerEl) singerEl.innerText = prog.singer || cur.singer || "Cantando ahora";
     if (titleEl) titleEl.innerText = prog.title || cur.title || "";
     if (statusEl) {
-      statusEl.innerText = prog.playerState === 2 ? "En pausa en TV" : "En vivo en TV (sin audio)";
+      statusEl.innerText = prog.playerState === 2 ? "En pausa en TV" : (tpMirrorEnabled ? "En vivo en TV (sin audio)" : "Cantando en TV · espejo apagado");
     }
     if (thumbEl) {
       const isYt = cur.videoId && cur.source !== "local" && !String(cur.videoId).startsWith("local_");
@@ -207,8 +311,12 @@ function renderTpMirror() {
         : formatTpTime(currentSec);
     }
 
-    showTpScreen("live");
-    syncTpMirror(cur, prog);
+    if (tpMirrorEnabled) {
+      showTpScreen("live");
+      syncTpMirror(cur, prog);
+    } else {
+      showTpScreen("info");
+    }
     return;
   }
 
@@ -220,28 +328,46 @@ function renderTpMirror() {
 }
 
 function initTeleprompter() {
-  // El botón de la vista solo activa pantalla completa / wake lock, nunca audio ni YouTube
+  // El botón de la vista es un interruptor: activa/desactiva el espejo (y la pantalla completa)
   const btnStart = document.getElementById("btn-tp-start-audio");
   if (btnStart && !btnStart.dataset.bound) {
     btnStart.dataset.bound = "true";
-    btnStart.innerHTML = `${icon("fullscreen")}<span>Activar espejo en pantalla completa</span>`;
-    btnStart.addEventListener("click", () => {
-      if (typeof window.enterFullscreen === "function") window.enterFullscreen();
-      const hint = document.getElementById("tp-fs-hint");
-      setTimeout(() => {
-        const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-        btnStart.classList.add("is-armed");
-        btnStart.innerHTML = `${icon("check")}<span>Espejo activo</span>`;
-        if (hint) {
-          hint.textContent = fs
-            ? "Pantalla completa activada. El espejo se mostrará cuando empiece la canción."
-            : "Este navegador no permite pantalla completa desde aquí (en iPhone/iPad usa Compartir → Añadir a pantalla de inicio). El espejo funciona igual.";
-          hint.classList.remove("hidden");
-        }
-      }, 350);
-      renderTpMirror();
+    btnStart.addEventListener("click", () => setTpMirror(!tpMirrorEnabled, { gesture: true }));
+  }
+  const liveBtn = document.getElementById("btn-tp-live-toggle");
+  if (liveBtn && !liveBtn.dataset.bound) {
+    liveBtn.dataset.bound = "true";
+    liveBtn.addEventListener("click", () => setTpMirror(true, { gesture: true }));
+  }
+  const floatBtn = document.getElementById("tp-mirror-float");
+  if (floatBtn && !floatBtn.dataset.bound) {
+    floatBtn.dataset.bound = "true";
+    floatBtn.addEventListener("click", (e) => { e.stopPropagation(); setTpMirror(false); });
+  }
+  // Tocar el video muestra, unos segundos, el botón para apagar el espejo
+  const shield = document.getElementById("tp-mirror-shield");
+  if (shield && !shield.dataset.bound) {
+    shield.dataset.bound = "true";
+    shield.addEventListener("click", () => {
+      if (!floatBtn) return;
+      floatBtn.classList.add("show");
+      clearTimeout(tpFloatTimer);
+      tpFloatTimer = setTimeout(() => floatBtn.classList.remove("show"), 4000);
     });
   }
+  const srcYt = document.getElementById("tp-src-yt");
+  const srcRtc = document.getElementById("tp-src-rtc");
+  if (srcYt && !srcYt.dataset.bound) {
+    srcYt.dataset.bound = "true";
+    srcYt.addEventListener("click", () => setTpSource("yt"));
+  }
+  if (srcRtc && !srcRtc.dataset.bound) {
+    srcRtc.dataset.bound = "true";
+    srcRtc.addEventListener("click", () => setTpSource("rtc"));
+  }
+  srcYt?.classList.toggle("active", tpSource === "yt");
+  srcRtc?.classList.toggle("active", tpSource === "rtc");
+  updateTpToggleUI();
 
   if (tpInitialized) {
     renderTpMirror();

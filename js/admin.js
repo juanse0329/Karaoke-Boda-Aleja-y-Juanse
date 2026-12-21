@@ -38,21 +38,73 @@ function formatTime(sec) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
+function setStatusRow(key, level, text) {
+  const dot = document.querySelector(`#admin-status-panel .status-dot[data-st="${key}"]`);
+  if (dot) dot.className = `status-dot dot-${level}`;
+  const val = document.getElementById(`st-${key}`);
+  if (val) val.textContent = text;
+}
+
 function renderSyncStatusBadge(status) {
-  const el = document.getElementById("admin-sync-status");
-  if (!el || !status) return;
-  const modeLabel = status.manualMode === "lan" ? "LAN (Manual)" : "Híbrido/Nube (Manual)";
-  const conn = status.manualMode === "lan"
-    ? (status.lanReachable ? "PC OK" : "PC sin respuesta")
-    : (status.wanOnline ? "Firebase OK" : "Sin WAN");
-  const searchTag = status.soloLocalManual ? " • Buscador: Solo local" : "";
-  el.innerText = `${modeLabel} • ${conn}${searchTag}`;
-  el.style.color = status.manualMode === "lan" && !status.lanReachable ? "#6E5648" : "";
+  if (!status) return;
+  const isLan = status.manualMode === "lan";
+
+  const modeEl = document.getElementById("conn-mode-text");
+  if (modeEl) modeEl.textContent = `Modo activo: ${isLan ? "LAN (servidor del PC)" : "Nube (Firebase)"}`;
+
+  // Internet
+  setStatusRow("internet", status.wanOnline ? "ok" : "bad", status.wanOnline ? "Conectado" : "Sin internet");
+
+  // Servidor LAN
+  if (status.lanReachable) {
+    const extra = [];
+    if (typeof status.lanLatencyMs === "number") extra.push(`${status.lanLatencyMs} ms`);
+    if (typeof status.lanClients === "number") extra.push(`${status.lanClients} dispositivo${status.lanClients === 1 ? "" : "s"}`);
+    setStatusRow("lan", "ok", `Responde${extra.length ? " · " + extra.join(" · ") : ""}`);
+  } else {
+    setStatusRow("lan", isLan ? "bad" : "warn", "Sin respuesta");
+  }
+
+  // Firebase
+  if (status.hasFirebase === false) setStatusRow("firebase", "unknown", "No configurado");
+  else if (status.firebaseConnected === true) setStatusRow("firebase", "ok", "Conectado");
+  else if (status.firebaseConnected === false) setStatusRow("firebase", isLan ? "warn" : "bad", "Sin conexión");
+  else setStatusRow("firebase", "unknown", "Verificando…");
+
+  // Búsqueda de YouTube
+  if (status.effectiveSoloLocal) {
+    setStatusRow("search", "warn", status.soloLocalManual ? "Deshabilitada (solo local)" : "Deshabilitada (sin internet)");
+  } else {
+    setStatusRow("search", "ok", "Disponible");
+  }
+
+  // Punto general (visible aunque el desplegable esté cerrado): depende del canal en uso
+  let overall = "ok";
+  if (isLan) {
+    if (!status.lanReachable) overall = "bad";
+  } else if (!status.wanOnline || status.firebaseConnected === false) {
+    overall = "bad";
+  } else if (status.firebaseConnected == null && status.hasFirebase !== false) {
+    overall = "unknown";
+  }
+  if (overall === "ok" && status.effectiveSoloLocal) overall = "warn";
+  const dot = document.getElementById("conn-dot");
+  if (dot) dot.className = `status-dot dot-${overall}`;
 
   const btnCloud = document.getElementById("btn-mode-cloud");
   const btnLan = document.getElementById("btn-mode-lan");
-  if (btnCloud) btnCloud.classList.toggle("is-active", status.manualMode !== "lan");
-  if (btnLan) btnLan.classList.toggle("is-active", status.manualMode === "lan");
+  if (btnCloud) btnCloud.classList.toggle("is-active", !isLan);
+  if (btnLan) btnLan.classList.toggle("is-active", isLan);
+}
+
+// Mientras el panel Admin está abierto, revisa el servidor LAN cada pocos segundos
+let adminHealthTimer = null;
+function startAdminHealthPolling() {
+  if (adminHealthTimer) return;
+  adminHealthTimer = setInterval(() => {
+    if (document.getElementById("view-admin")?.classList.contains("hidden")) return;
+    KaraokeSync.checkLanHealth(true);
+  }, 8000);
 }
 
 function initAdminConnection() {
@@ -72,6 +124,24 @@ function initAdminConnection() {
     btnLan.dataset.bound = "true";
     btnLan.addEventListener("click", () => applyManualMode("lan"));
   }
+  const btnReload = document.getElementById("btn-reload-all");
+  if (btnReload && !btnReload.dataset.bound) {
+    btnReload.dataset.bound = "true";
+    btnReload.addEventListener("click", async () => {
+      const msg = document.getElementById("reload-all-msg");
+      const ok = window.confirm("¿Actualizar todos los dispositivos con la página abierta?\n\nLa TV esperará a que termine la canción que esté sonando.");
+      if (!ok) return;
+      btnReload.disabled = true;
+      const sent = await KaraokeSync.reloadAll();
+      if (msg) {
+        msg.textContent = sent ? "Orden enviada. Este panel también se actualizará en unos segundos." : "No se pudo enviar la orden (sin conexión).";
+        msg.classList.remove("hidden");
+      }
+      btnReload.disabled = false;
+      if (sent) setTimeout(() => location.reload(), 3000);
+    });
+  }
+  startAdminHealthPolling();
   if (btnSave && !btnSave.dataset.bound) {
     btnSave.dataset.bound = "true";
     btnSave.addEventListener("click", () => {

@@ -245,6 +245,14 @@ function initGuest() {
     searchInput.addEventListener("keypress", (e) => {
       if (e.key === "Enter") searchYouTube();
     });
+    // Si se borra el texto y no hay resultados, el bloque vuelve al centro
+    searchInput.addEventListener("input", () => {
+      const results = document.getElementById("search-results");
+      if (!searchInput.value.trim() && (!results || !results.children.length)) {
+        document.getElementById("search-hint")?.classList.remove("hidden");
+        setSearchIdle(true);
+      }
+    });
   }
 
   // Los listeners de datos se registran una sola vez, aunque se cambie de vista varias veces
@@ -283,6 +291,11 @@ function resetInactivityTimer() {
   inactivityTimer = setTimeout(() => {
     goToHomeView();
   }, INACTIVITY_MS);
+}
+
+// Estado "reposo" del buscador: bloque centrado. Al buscar sube y deja espacio a los resultados.
+function setSearchIdle(idle) {
+  document.getElementById("guest-tab-search")?.classList.toggle("search-idle", Boolean(idle));
 }
 
 function switchGuestTab(tab) {
@@ -368,6 +381,7 @@ async function searchYouTube() {
   const q = (inputEl?.value || "").trim();
   if (!q) return;
   const resultsDiv = document.getElementById("search-results");
+  setSearchIdle(false); // el bloque sube con animación para dar espacio a los resultados
   document.getElementById("search-hint")?.classList.add("hidden");
   resultsDiv?.classList.remove("hidden");
 
@@ -515,6 +529,7 @@ function resetGuestSearch() {
   const sr = document.getElementById("search-results");
   if (sr) { sr.innerHTML = ""; sr.classList.remove("hidden"); }
   document.getElementById("search-hint")?.classList.remove("hidden");
+  setSearchIdle(true);
   document.getElementById("confirm-card")?.classList.add("hidden");
   document.getElementById("added-card")?.classList.add("hidden");
   document.getElementById("guest-search-panel")?.classList.remove("hidden");
