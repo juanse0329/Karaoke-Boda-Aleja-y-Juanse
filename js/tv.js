@@ -466,6 +466,20 @@ function initTV() {
         tvPrepareNext(true);
       }
     }
+    // Play/pausa desde el reloj: la TV decide según su estado real (el admin puede ir un segundo atrasado)
+    if (cmd.action === "toggle") {
+      syncTvWaitMusic(false);
+      if (waitingForManualPlay && pendingSong) {
+        startCurrentVideo(pendingSong);
+      } else if (activeSourceType === "local" && localVid && localVid.src) {
+        if (localVid.paused) localVid.play().catch(() => {});
+        else localVid.pause();
+      } else if (tvPlayer && typeof tvPlayer.getPlayerState === "function") {
+        const st = tvPlayer.getPlayerState();
+        if (st === 1 || st === 3) tvPlayer.pauseVideo();
+        else tvPlayer.playVideo();
+      }
+    }
     if (cmd.action === "pause") {
       if (activeSourceType === "local") localVid?.pause?.();
       else tvPlayer?.pauseVideo?.();

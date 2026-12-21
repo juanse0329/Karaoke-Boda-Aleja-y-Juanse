@@ -93,7 +93,7 @@ function updateWatchDisplay() {
 // El reloj a veces envía el mismo toque dos veces seguidas: se ignora el repetido
 function watchDebounced() {
   const now = Date.now();
-  if (now - watchLastActionTs < 700) return true;
+  if (now - watchLastActionTs < 400) return true;
   watchLastActionTs = now;
   return false;
 }
@@ -102,7 +102,12 @@ function watchDebounced() {
 function watchMainButton() {
   if (watchDebounced()) return;
   const stage = watchStage();
-  if (stage === "player") sendCommand(watchIsPaused() ? "play" : "pause");
+  if (stage === "player") {
+    // La TV decide si pausa o reanuda; aquí solo se adelanta lo que muestra el reloj
+    sendCommand("toggle");
+    watchProgress = { ...(watchProgress || {}), playerState: watchIsPaused() ? 1 : 2 };
+    updateWatchDisplay();
+  }
   else if (stage === "congrats") return; // la TV ya está pasando al siguiente sola
   else sendCommand("play"); // llamando: lanza su canción · espera: lanza la primera de la cola
 }
