@@ -523,6 +523,8 @@
       document.getElementById("btn-tablet-fullscreen")?.addEventListener("click", enterFullscreen);
       document.getElementById("btn-tp-fullscreen")?.addEventListener("click", enterFullscreen);
 
+      window.addEventListener("resize", updateFullscreenButtons);
+
       document.addEventListener("click", () => {
         if (isFullscreenActive() || keepAwakeRequested) {
           activarWakeLock();

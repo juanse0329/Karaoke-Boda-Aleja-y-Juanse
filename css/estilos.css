@@ -1793,11 +1793,16 @@ body:has(#view-teleprompter.tp-playing) .watercolor-bottom-left {
   left: 50%;
   bottom: 28px;
   transform: translateX(-50%);
-  z-index: 80;
+  z-index: 9999;
   padding: 12px 22px;
   border-radius: 999px;
   font-weight: 600;
   color: #fff;
   background: rgba(76, 84, 59, 0.92);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+/* Celular: sin hueco grande entre el aviso y el buscador */
+@media (max-width: 640px) {
+  #guest-main-block.search-idle { margin-top: clamp(8px, 2vh, 20px); }
 }

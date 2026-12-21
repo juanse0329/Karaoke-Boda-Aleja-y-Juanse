@@ -24,31 +24,39 @@ function updateTvShareUI() {
     : `${icon("tv")}<span>Compartir con teleprompter</span>`;
 }
 
-// Al elegir qué compartir, Chrome saca la página de pantalla completa: se vuelve a entrar
+// Al elegir qué compartir, Chrome saca la página de pantalla completa (a veces sin avisar con evento)
+function tvIsFs() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
 function tvRestoreFullscreen() {
-  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-  if (isFs()) return;
+  const pill = document.getElementById("tv-fs-restore");
+  const sync = () => { if (typeof window.updateFullscreenButtons === "function") window.updateFullscreenButtons(); };
+  sync();
+  if (tvIsFs()) return;
   if (typeof window.enterFullscreen === "function") window.enterFullscreen();
   setTimeout(() => {
-    if (isFs()) return;
+    sync();
+    if (tvIsFs()) return;
     // El navegador exige un gesto del usuario: el siguiente toque o tecla vuelve a pantalla completa
-    const pill = document.getElementById("tv-fs-restore");
     pill?.classList.remove("hidden");
     const once = () => {
       ["click", "touchstart", "keydown"].forEach((ev) => document.removeEventListener(ev, once, true));
       pill?.classList.add("hidden");
       if (typeof window.enterFullscreen === "function") window.enterFullscreen();
+      setTimeout(sync, 400);
     };
     ["click", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, once, true));
   }, 700);
 }
 
 async function rtcTvStartShare() {
-  const wasFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const wasFs = tvIsFs() || window.innerHeight >= screen.height - 2; // incluye F11
   try {
     return await rtcTvStartShareInner();
   } finally {
     if (wasFs) tvRestoreFullscreen();
+    else if (typeof window.updateFullscreenButtons === "function") window.updateFullscreenButtons();
   }
 }
 
