@@ -128,6 +128,7 @@ function ensureTvPlayer(onReadyCallback) {
       onStateChange: (ev) => {
         if (activeSourceType !== "youtube") return;
         if (ev.data === 1) syncTvWaitMusic(false);
+        if (ev.data === 1 || ev.data === 2) pushTvProgressNow();
         if (ev.data === 0) handleSongEnded();
       },
       onError: (ev) => {
@@ -212,7 +213,9 @@ function startCurrentVideo(song) {
         vid.src = url;
         vid.load();
       }
-      vid.onplay = () => syncTvWaitMusic(false);
+      vid.onplay = () => { syncTvWaitMusic(false); pushTvProgressNow(); };
+      vid.onpause = () => pushTvProgressNow();
+      vid.onseeked = () => pushTvProgressNow();
       vid.onended = () => handleSongEnded();
       vid.onerror = (err) => {
         console.warn("Error reproduciendo video local:", url, err);
@@ -273,40 +276,48 @@ function tvPrepareNext(autoPlayIfReady = false) {
   }
 }
 
+function buildTvProgress() {
+  if (!currentSongMeta) return null;
+  const base = {
+    videoId: currentSongMeta.videoId || "",
+    title: currentSongMeta.title || "",
+    singer: currentSongMeta.singer || ""
+  };
+  if (activeSourceType === "local") {
+    const vid = getLocalVideoEl();
+    if (!vid || !vid.duration || isNaN(vid.duration)) return null;
+    return {
+      ...base,
+      currentTime: Math.round((vid.currentTime || 0) * 100) / 100,
+      duration: Math.floor(vid.duration || 0),
+      playerState: vid.paused ? 2 : 1,
+      ts: Date.now()
+    };
+  }
+  if (!tvPlayer || typeof tvPlayer.getCurrentTime !== "function") return null;
+  const duration = Math.floor(tvPlayer.getDuration() || 0);
+  if (duration <= 0) return null;
+  return {
+    ...base,
+    currentTime: Math.round((tvPlayer.getCurrentTime() || 0) * 100) / 100,
+    duration,
+    playerState: typeof tvPlayer.getPlayerState === "function" ? tvPlayer.getPlayerState() : -1,
+    ts: Date.now()
+  };
+}
+
+// Publica el progreso de inmediato (play, pausa, salto de tiempo) para que el teleprompter no espere al ciclo normal
+function pushTvProgressNow() {
+  const prog = buildTvProgress();
+  if (prog) KaraokeSync.setProgress(prog, { force: true });
+}
+
 function startTvProgressLoop() {
   clearInterval(progressInterval);
   progressInterval = setInterval(() => {
-    if (!currentSongMeta) return;
-    if (activeSourceType === "local") {
-      const vid = getLocalVideoEl();
-      if (!vid || !vid.duration || isNaN(vid.duration)) return;
-      KaraokeSync.setProgress({
-        videoId: currentSongMeta.videoId || "",
-        title: currentSongMeta.title || "",
-        singer: currentSongMeta.singer || "",
-        currentTime: Math.floor(vid.currentTime || 0),
-        duration: Math.floor(vid.duration || 0),
-        playerState: vid.paused ? 2 : 1,
-        ts: Date.now()
-      });
-      return;
-    }
-    if (!tvPlayer || typeof tvPlayer.getCurrentTime !== "function") return;
-    const duration = Math.floor(tvPlayer.getDuration() || 0);
-    const currentTime = Math.floor(tvPlayer.getCurrentTime() || 0);
-    const state = typeof tvPlayer.getPlayerState === "function" ? tvPlayer.getPlayerState() : -1;
-    if (duration > 0) {
-      KaraokeSync.setProgress({
-        videoId: currentSongMeta.videoId || "",
-        title: currentSongMeta.title || "",
-        singer: currentSongMeta.singer || "",
-        currentTime,
-        duration,
-        playerState: state,
-        ts: Date.now()
-      });
-    }
-  }, 1500);
+    const prog = buildTvProgress();
+    if (prog) KaraokeSync.setProgress(prog);
+  }, 1000);
 }
 
 function initTV() {

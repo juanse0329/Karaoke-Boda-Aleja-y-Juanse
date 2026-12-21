@@ -11,14 +11,17 @@ let tpYtCreating = false;
 let tpMirrorKey = null;
 let tpProgTs = null;
 let tpProgRecvAt = 0;
-const TP_DRIFT_MAX = 2.5; // segundos de diferencia tolerados antes de re-sincronizar
+let tpLastSeekAt = 0; // evita saltos en cadena mientras YouTube recarga el buffer
+const TP_DRIFT_MAX = 0.8; // segundos de diferencia tolerados antes de re-sincronizar
+const TP_SEEK_LEAD = 0.5; // al saltar, YouTube tarda ~0.5 s en reanudar: se adelanta ese tiempo
+const TP_LOAD_LEAD = 1.0; // idem al cargar un video nuevo
 
 function tpExpectedTime(prog) {
   const base = Number(prog.currentTime) || 0;
   if (prog.playerState !== 1) return base;
-  // currentTime llega redondeado hacia abajo (~0.5 s de error medio) y con ~1.5 s entre publicaciones
+  // Tiempo en la TV al llegar el dato + lo transcurrido desde que llegó
   const dt = Math.max(0, (Date.now() - tpProgRecvAt) / 1000);
-  return base + 0.5 + Math.min(dt, 4);
+  return base + Math.min(dt, 4);
 }
 
 function tpLocalEl() {
@@ -90,7 +93,7 @@ function syncTpMirror(cur, prog) {
       return;
     }
     if (Math.abs((v.currentTime || 0) - expected) > (wantPlay ? TP_DRIFT_MAX : 0.5) && v.readyState >= 1) {
-      try { v.currentTime = Math.max(0, expected); } catch (e) {}
+      try { v.currentTime = Math.max(0, expected + (wantPlay ? 0.15 : 0)); } catch (e) {}
     }
     if (wantPlay && v.paused) v.play().catch(() => {});
     if (!wantPlay && !v.paused) v.pause();
@@ -108,12 +111,17 @@ function syncTpMirror(cur, prog) {
   if (tpMirrorKey !== key) {
     tpMirrorKey = key;
     if (v && v.getAttribute("src")) { v.pause(); v.removeAttribute("src"); v.load(); }
-    tpYt.loadVideoById({ videoId: cur.videoId, startSeconds: Math.max(0, expected) });
+    tpLastSeekAt = Date.now();
+    tpYt.loadVideoById({ videoId: cur.videoId, startSeconds: Math.max(0, expected + TP_LOAD_LEAD) });
     return;
   }
   const t = typeof tpYt.getCurrentTime === "function" ? tpYt.getCurrentTime() : 0;
-  if (Math.abs(t - expected) > (wantPlay ? TP_DRIFT_MAX : 0.5)) tpYt.seekTo(Math.max(0, expected), true);
   const st = typeof tpYt.getPlayerState === "function" ? tpYt.getPlayerState() : -1;
+  const settled = Date.now() - tpLastSeekAt > 3500 && st !== 3;
+  if (settled && Math.abs(t - expected) > (wantPlay ? TP_DRIFT_MAX : 0.5)) {
+    tpLastSeekAt = Date.now();
+    tpYt.seekTo(Math.max(0, expected + (wantPlay ? TP_SEEK_LEAD : 0)), true);
+  }
   if (wantPlay && st !== 1 && st !== 3) tpYt.playVideo();
   if (!wantPlay && st === 1) tpYt.pauseVideo();
 }

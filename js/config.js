@@ -41,7 +41,7 @@ window.getLanServerUrl = getLanServerUrl;
 window.setLanServerUrl = setLanServerUrl;
 
 const LAN_HEALTH_TIMEOUT_MS = 1800;
-const PROGRESS_PUSH_MIN_MS = 2500;
+const PROGRESS_PUSH_MIN_MS = 900;
 const LAN_FAILURE_COOLDOWN_MS = 12000;
 
 const firebaseConfig = {
@@ -747,11 +747,11 @@ const KaraokeSync = (function () {
     if (HAS_FIREBASE) return db.ref("karaoke/history").remove().catch(() => {});
   }
 
-  async function setProgress(prog) {
+  async function setProgress(prog, opts = {}) {
     cache.progress = prog || null;
     emit("karaoke/progress", cache.progress);
     const now = Date.now();
-    if (prog && now - lastProgressPushTs < PROGRESS_PUSH_MIN_MS) return;
+    if (prog && !(opts && opts.force) && now - lastProgressPushTs < PROGRESS_PUSH_MIN_MS) return;
     lastProgressPushTs = now;
     if (manualMode === "lan") {
       if (lanReachable && now >= lanCooldownUntil) {
