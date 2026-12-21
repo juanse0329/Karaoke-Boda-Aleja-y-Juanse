@@ -1961,3 +1961,76 @@ body:has(#view-teleprompter:not(.hidden)) .watercolor-bottom-left { display: non
 /* Tablet, pantalla principal: Aleja, Haru y Juanse repartidos a lo ancho.
    La separación crece con la pantalla y se reduce sola si no hay espacio. */
 .tablet-chibi-pair { gap: max(0px, min(6vw, (100vw - 48px - var(--ch) * 2.07) / 2)); }
+
+/* =====================================================================
+   TV Y TELEPROMPTER EN VERTICAL
+   No son para usarse así, pero al abrirlas se ven ordenadas: pantalla arriba,
+   fila abajo y un aviso para girar el dispositivo.
+   ===================================================================== */
+@media (orientation: portrait) {
+  #view-tv,
+  #view-teleprompter {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 64fr) minmax(0, 36fr);
+  }
+  #view-tv.tv-fullscreen-video,
+  #view-teleprompter.tp-fullscreen-video { grid-template-rows: minmax(0, 1fr); }
+
+  .tv-overlay-screen {
+    padding: 2dvh 16px;
+    justify-content: safe center;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .tv-overlay-screen::before { width: min(30vw, 20dvh); }
+  .tv-overlay-screen::after { width: min(32vw, 20dvh); }
+
+  .tv-sub { font-size: clamp(9px, 2.5vw, 1.4rem) !important; letter-spacing: 0.2em !important; }
+  .karaoke-hero-tv { font-size: min(20vw, 13dvh) !important; }
+  #tp-idle .karaoke-hero-tv { font-size: min(15vw, 13dvh) !important; }
+  .tv-overlay-screen .tv-invite-text { font-size: clamp(13px, min(3.7vw, 2.4dvh), 1.8rem); line-height: 1.35; max-width: 84%; margin: 1.4dvh auto 1.4dvh; }
+  .tv-title { font-size: min(10vw, 8dvh); margin-bottom: 1dvh; }
+  #tv-next-singer,
+  #tp-next-singer { font-size: min(14vw, 9dvh); }
+  .tv-next-song { font-size: clamp(14px, min(4.4vw, 3dvh), 2rem); }
+  #tp-live-thumb { max-width: min(420px, 34dvh) !important; }
+
+  .tv-chibi-pair { --ch: min(43vw, 24dvh); margin: 1dvh 0 2dvh; flex: none; }
+  .tv-chibi-pair img { height: var(--ch); }
+
+  #tv-idle .tv-idle-actions,
+  #tp-idle .tv-idle-actions { flex-wrap: wrap; gap: 8px; flex: none; }
+  #view-tv .tv-idle-actions button,
+  #view-teleprompter .tv-idle-actions button {
+    font-size: clamp(12px, min(3.4vw, 2.2dvh), 1.2rem) !important;
+    padding: clamp(8px, 1.2dvh, 16px) clamp(16px, 4.5vw, 32px) !important;
+    min-height: 0;
+    white-space: nowrap;
+  }
+
+  #tv-sidebar,
+  #tp-sidebar {
+    border-left: 0;
+    border-top: 1px solid rgba(107, 116, 86, 0.28);
+    padding: 12px 18px;
+    justify-content: flex-start;
+    box-shadow: 0 -6px 24px rgba(76, 84, 59, 0.08);
+  }
+  #tv-sidebar::before,
+  #tp-sidebar::before {
+    content: "Gira la pantalla para verla en grande";
+    flex: none;
+    align-self: center;
+    margin-bottom: 10px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(107, 116, 86, 0.14);
+    color: var(--olive-dark);
+    font-size: clamp(0.76rem, 2vw, 1rem);
+    font-weight: 600;
+    text-align: center;
+  }
+  .sidebar-label { margin-bottom: 6px; }
+  .sidebar-now { padding: 9px 14px; margin-bottom: 10px; }
+  .tv-sidebar-footer { display: none; }
+}
