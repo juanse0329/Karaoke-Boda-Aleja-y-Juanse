@@ -35,6 +35,8 @@ function refreshLocalCatalogInBackground() {
   return localCatalogFetchPromise;
 }
 
+// Bloqueo de videos y de canales: si un video de un canal no permite reproducción externa,
+// casi todos los de ese canal tampoco, así que se bloquea el canal completo.
 const TABLET_BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
 const TABLET_BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
 
@@ -128,7 +130,8 @@ function blockVideoAndUploader(videoId, channelTitle) {
     saveLocalBlockedSet(TABLET_BLOCKED_CHANNELS_KEY, blockedChannelsSet);
   }
 
-  if (typeof db !== "undefined" && currentSyncStatus.wanOnline && currentSyncStatus.manualMode !== "lan") {
+  const st = KaraokeSync.getStatus();
+  if (typeof db !== "undefined" && st.wanOnline && st.manualMode !== "lan") {
     try {
       if (cleanVid) {
         const vKey = encodeVideoKey(cleanVid);
@@ -153,37 +156,14 @@ function isSongBlocked(videoId, channelTitle) {
 window.karaokeBlockVideoAndUploader = blockVideoAndUploader;
 window.karaokeIsSongBlocked = isSongBlocked;
 
-function isFullscreenActive() {
-  return !!(
-    document.fullscreenElement ||
-    document.webkitFullscreenElement ||
-    document.mozFullScreenElement ||
-    document.msFullscreenElement
-  );
-}
-
-function updateFullscreenButton() {
-  const btn = document.getElementById("btn-tablet-fullscreen");
-  if (!btn) return;
-  btn.classList.toggle("hidden", isFullscreenActive());
-}
-
-function enterFullscreen() {
-  const el = document.documentElement || document.body;
-  if (!isFullscreenActive()) {
-    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
-    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-    else if (el.msRequestFullscreen) el.msRequestFullscreen();
-  }
-}
-
 function goToSearchView() {
   document.getElementById("tablet-idle")?.classList.add("hidden");
   document.getElementById("tablet-active")?.classList.remove("hidden");
   resetGuestSearch();
   resetInactivityTimer();
-  updateFullscreenButton();
+  if (window.updateFullscreenButtons) window.updateFullscreenButtons();
   refreshLocalCatalogInBackground();
+  loadYtCatalog();
 }
 
 function goToHomeView() {
@@ -191,7 +171,7 @@ function goToHomeView() {
   document.getElementById("tablet-active")?.classList.add("hidden");
   document.getElementById("tablet-idle")?.classList.remove("hidden");
   resetGuestSearch();
-  updateFullscreenButton();
+  if (window.updateFullscreenButtons) window.updateFullscreenButtons();
 }
 
 function renderGuestQueue(data) {
@@ -202,7 +182,7 @@ function renderGuestQueue(data) {
   if (!container) return;
 
   if (!items.length) {
-    container.innerHTML = "<p class='guest-text-large' style='color:#666;'>Aún no hay canciones en la fila. ¡Sé el primero!</p>";
+    container.innerHTML = "<p class='guest-text-large' style='color:#383B33;'>Aún no hay canciones en la fila. ¡Sé el primero!</p>";
     return;
   }
 
@@ -210,17 +190,27 @@ function renderGuestQueue(data) {
   container.innerHTML = items.map((item, idx) => {
     const isLocal = item.source === "local" || String(item.videoId || "").startsWith("local_");
     const offlineBadge = (!isLocal && isYtOffline)
-      ? `<span class="offline-pill" style="display:inline-block; margin-top:4px; padding:2px 8px; border-radius:999px; background:#f3e2e2; color:#8f2d2d; font-size:0.78rem; font-weight:600;">Sin conexión (se conserva en cola)</span>`
+      ? `<span class="offline-pill" style="display:inline-block; margin-top:4px; padding:2px 8px; border-radius:999px; background:#EFE6E0; color:#6E5648; font-size:0.78rem; font-weight:600;">Sin conexión (se conserva en cola)</span>`
       : "";
     return `
       <div class="queue-item">
         <div class="result-info">
-          <div class="result-title">${idx + 1}. ${item.title}</div>
-          <div class="result-meta">Canta: <strong>${item.singer}</strong> ${isLocal ? "• Local PC" : "• YouTube"}</div>
+          <div class="result-title">${idx + 1}. ${escapeHtml(item.title)}</div>
+          <div class="result-meta">Canta: <strong>${escapeHtml(item.singer)}</strong> ${isLocal ? "• Local PC" : "• YouTube"}</div>
           ${offlineBadge}
         </div>
       </div>`;
   }).join("");
+}
+
+let guestListenersBound = false;
+
+function renderTabletReadyBanner() {
+  const textEl = document.getElementById("tablet-ready-text");
+  if (!textEl) return;
+  textEl.innerText = latestCurrentSong
+    ? `Lista para cantar: ${latestCurrentSong.singer || "Invitado"} — ${latestCurrentSong.title || ""}. Inicia la canción en la TV`
+    : "¿Listos para cantar? Inicia la canción en la TV";
 }
 
 function initGuest() {
@@ -228,50 +218,55 @@ function initGuest() {
   refreshLocalCatalogInBackground();
 
   const btnGoSearch = document.getElementById("btn-tablet-go-search");
-  const btnFullscreen = document.getElementById("btn-tablet-fullscreen");
   const btnBackHome = document.getElementById("btn-tablet-back-home");
   const activeScreen = document.getElementById("tablet-active");
+  const btnSearch = document.getElementById("btn-search");
+  const searchInput = document.getElementById("search-input");
 
   if (btnGoSearch && !btnGoSearch.dataset.bound) {
     btnGoSearch.dataset.bound = "true";
     btnGoSearch.addEventListener("click", goToSearchView);
   }
-  if (btnFullscreen && !btnFullscreen.dataset.bound) {
-    btnFullscreen.dataset.bound = "true";
-    btnFullscreen.addEventListener("click", enterFullscreen);
-  }
   if (btnBackHome && !btnBackHome.dataset.bound) {
     btnBackHome.dataset.bound = "true";
     btnBackHome.addEventListener("click", goToHomeView);
   }
-
-  ["fullscreenchange", "webkitfullscreenchange", "mozfullscreenchange", "MSFullscreenChange"].forEach((evt) => {
-    document.addEventListener(evt, updateFullscreenButton);
-  });
-  updateFullscreenButton();
-
-  ["click", "touchstart", "keypress"].forEach((evt) => {
-    if (activeScreen && !activeScreen.dataset.bound) {
-      activeScreen.dataset.bound = "true";
+  if (activeScreen && !activeScreen.dataset.bound) {
+    activeScreen.dataset.bound = "true";
+    ["click", "touchstart", "keypress"].forEach((evt) => {
       activeScreen.addEventListener(evt, resetInactivityTimer);
-    }
-  });
-
-  const btnSearch = document.getElementById("btn-search");
+    });
+  }
   if (btnSearch && !btnSearch.dataset.bound) {
     btnSearch.dataset.bound = "true";
     btnSearch.addEventListener("click", searchYouTube);
   }
-  const searchInput = document.getElementById("search-input");
   if (searchInput && !searchInput.dataset.bound) {
     searchInput.dataset.bound = "true";
     searchInput.addEventListener("keypress", (e) => {
       if (e.key === "Enter") searchYouTube();
     });
+    // Si se borra el texto y no hay resultados, el bloque vuelve al centro
+    searchInput.addEventListener("input", () => {
+      const results = document.getElementById("search-results");
+      if (!searchInput.value.trim() && (!results || !results.children.length)) {
+        document.getElementById("search-hint")?.classList.remove("hidden");
+        setSearchIdle(true);
+      }
+    });
   }
+
+  // Los listeners de datos se registran una sola vez, aunque se cambie de vista varias veces
+  if (guestListenersBound) {
+    renderGuestQueue(latestQueueData);
+    renderTabletReadyBanner();
+    return;
+  }
+  guestListenersBound = true;
 
   KaraokeSync.on("karaoke/current", (snap) => {
     latestCurrentSong = snap.val() || null;
+    renderTabletReadyBanner();
   });
 
   KaraokeSync.on("karaoke/queue", (snap) => {
@@ -299,60 +294,87 @@ function resetInactivityTimer() {
   }, INACTIVITY_MS);
 }
 
+// Estado "reposo" del buscador: bloque centrado. Al buscar sube y deja espacio a los resultados.
+function setSearchIdle(idle) {
+  document.getElementById("guest-main-block")?.classList.toggle("search-idle", Boolean(idle));
+}
+
+// El bloque (aviso, pestañas y buscador) va centrado solo si no hay nada más que mostrar
+function refreshSearchIdle() {
+  const searchTab = !document.getElementById("guest-tab-search")?.classList.contains("hidden");
+  const input = document.getElementById("search-input");
+  const results = document.getElementById("search-results");
+  const hidden = (id) => document.getElementById(id)?.classList.contains("hidden") !== false;
+  const idle = searchTab && !(input && input.value.trim()) && !(results && results.children.length) &&
+    hidden("confirm-card") && hidden("added-card");
+  setSearchIdle(idle);
+}
+
 function switchGuestTab(tab) {
   document.getElementById("tab-search-btn")?.classList.toggle("active", tab === "search");
   document.getElementById("tab-queue-btn")?.classList.toggle("active", tab === "queue");
   document.getElementById("guest-tab-search")?.classList.toggle("hidden", tab !== "search");
   document.getElementById("guest-tab-queue")?.classList.toggle("hidden", tab !== "queue");
+  refreshSearchIdle();
+}
+
+let currentSearchResults = [];
+
+// Mensaje de búsqueda sin resultados o con error de conexión, con Haru tapándose los ojos
+function noResultsHtml(message) {
+  return `<div class="no-results"><img src="Ilustraciones/Haru Tapandose.webp" alt=""><p class="guest-text-large">${message}</p></div>`;
 }
 
 function renderSearchResults(resultsDiv, items) {
   if (!resultsDiv) return;
-  resultsDiv.innerHTML = items.map((item, idx) => {
+  currentSearchResults = items.map((item, idx) => {
     const vid = item.videoId || item.id || `local_${idx}_${Date.now()}`;
-    const rawTitle = String(item.title || item.file || "").replace(/'/g, "").replace(/"/g, "").trim();
-    const artist = String(item.artist || "").replace(/'/g, "").replace(/"/g, "").trim();
+    const rawTitle = String(item.title || item.file || "").trim();
+    const artist = String(item.artist || "").trim();
     const source = item.source === "local" ? "local" : "youtube";
     const thumb = item.thumb || "icons/icon-192.png";
     const channel = item.channelTitle || (source === "local" ? "Librería Local PC" : "");
     const localUrl = String(item.localUrl || item.url || "").replace(/^http:\/\//i, "https://");
-    const file = item.file || "";
-
-    const localFullLabel = artist && rawTitle.toLowerCase() !== artist.toLowerCase()
+    const rawLow = rawTitle.toLowerCase();
+    const artistLow = artist.toLowerCase();
+    const localFullLabel = artist && rawLow !== artistLow && !rawLow.includes(artistLow)
       ? `${rawTitle} - ${artist}`
       : rawTitle;
-    const displayTitle = source === "local" ? localFullLabel : rawTitle;
-    const metaLabel = source === "local"
-      ? `💻 Local PC${artist ? ` • ${artist}` : ""} • ${channel}`
-      : `🌐 YouTube • ${channel}`;
-
-    const payload = encodeURIComponent(JSON.stringify({
+    return {
       videoId: vid,
-      title: displayTitle,
+      title: source === "local" ? localFullLabel : rawTitle,
+      artist,
       thumb,
       channelTitle: channel,
       source,
       localUrl,
-      file
-    }));
+      file: item.file || ""
+    };
+  });
 
+  resultsDiv.innerHTML = currentSearchResults.map((r, idx) => {
+    const isLocal = r.source === "local";
+    const tag = `<span class="src-tag">${icon(isLocal ? "laptop" : "globe")}${isLocal ? "Local PC" : "YouTube"}</span>`;
+    const sub = isLocal
+      ? (r.artist && !r.title.toLowerCase().includes(r.artist.toLowerCase()) ? r.artist : "")
+      : r.channelTitle;
+    const metaLabel = `${tag}${sub ? `<span class="result-sub">${escapeHtml(sub)}</span>` : ""}`;
     return `
       <div class="result-item">
-        <img src="${thumb}" alt="" onerror="this.onerror=null;this.src='icons/icon-192.png';">
+        <img src="${escapeHtml(r.thumb)}" alt="" onerror="this.onerror=null;this.src='icons/icon-192.png';">
         <div class="result-info">
-          <div class="result-title">${displayTitle}</div>
+          <div class="result-title${isLocal ? " is-local" : ""}">${escapeHtml(r.title)}</div>
           <div class="result-meta">${metaLabel}</div>
         </div>
-        <button type="button" class="btn-primary btn-large-action" onclick="selectSongFromEncoded('${payload}')">Elegir</button>
+        <button type="button" class="btn-primary btn-large-action" onclick="selectSongByIndex(${idx})">Elegir</button>
       </div>`;
   }).join("");
 }
 
-window.selectSongFromEncoded = function (encoded) {
-  try {
-    const obj = JSON.parse(decodeURIComponent(encoded));
-    selectSong(obj.videoId, obj.title, obj.thumb, obj.channelTitle, obj);
-  } catch (e) {}
+window.selectSongByIndex = function (idx) {
+  const obj = currentSearchResults[idx];
+  if (!obj) return;
+  selectSong(obj.videoId, obj.title, obj.thumb, obj.channelTitle, obj);
 };
 
 function filterLocalCatalog(catalog, qNorm, tokens) {
@@ -370,6 +392,160 @@ function filterLocalCatalog(catalog, qNorm, tokens) {
     }));
 }
 
+// ---------------------------------------------------------------------------
+// Búsqueda: primero lo que no gasta cuota (librería del PC, catálogo de YouTube armado
+// con tools/armar-catalogo.mjs y búsquedas ya hechas). La API de YouTube (100 búsquedas
+// al día) solo se usa si no hay nada local, o si el invitado toca "Buscar en YouTube".
+// ---------------------------------------------------------------------------
+const YT_CATALOG_URL = "catalogo-youtube.json";
+const YT_CACHE_KEY = "karaoke_yt_search_cache_v1";
+const YT_CACHE_MAX = 500;            // búsquedas guardadas por dispositivo
+const YT_CACHE_TTL_MS = 30 * 24 * 3600 * 1000;
+const MAX_RESULTS_PER_SOURCE = 8;
+
+let ytCatalog = [];                  // [{ v, t, c }]
+let ytCatalogPromise = null;
+
+function loadYtCatalog() {
+  if (ytCatalog.length) return Promise.resolve(ytCatalog);
+  if (ytCatalogPromise) return ytCatalogPromise;
+  ytCatalogPromise = fetch(YT_CATALOG_URL, { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : { videos: [] }))
+    .then((data) => {
+      const list = Array.isArray(data) ? data : (Array.isArray(data.videos) ? data.videos : []);
+      const normFn = window.normalizeMediaText;
+      ytCatalog = list
+        .filter((x) => x && x.v && x.t)
+        .map((x) => ({ v: x.v, t: x.t, c: x.c || "", n: normFn(`${x.t} ${x.c || ""}`) }));
+      return ytCatalog;
+    })
+    .catch(() => ytCatalog)
+    .finally(() => { ytCatalogPromise = null; });
+  return ytCatalogPromise;
+}
+
+// ---- Caché de búsquedas de YouTube (por dispositivo + compartido en Firebase) ----
+function readYtCache() {
+  try {
+    const raw = localStorage.getItem(YT_CACHE_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === "object" ? obj : {};
+  } catch (e) { return {}; }
+}
+
+function writeYtCache(obj) {
+  const keys = Object.keys(obj);
+  if (keys.length > YT_CACHE_MAX) {
+    keys.sort((a, b) => (obj[a].ts || 0) - (obj[b].ts || 0))
+      .slice(0, keys.length - YT_CACHE_MAX)
+      .forEach((k) => delete obj[k]);
+  }
+  try { localStorage.setItem(YT_CACHE_KEY, JSON.stringify(obj)); } catch (e) {}
+}
+
+function ytCacheKey(qNorm) {
+  // Firebase no acepta . # $ [ ] / en las llaves
+  return qNorm.replace(/[.#$\[\]\/]/g, "_").slice(0, 100);
+}
+
+function hasSharedCache() {
+  return typeof HAS_FIREBASE !== "undefined" && HAS_FIREBASE &&
+    typeof db !== "undefined" && KaraokeSync.getStatus().manualMode !== "lan";
+}
+
+async function getCachedYt(qNorm) {
+  const key = ytCacheKey(qNorm);
+  const local = readYtCache()[key];
+  if (local && Date.now() - (local.ts || 0) < YT_CACHE_TTL_MS) return local.items;
+  if (!hasSharedCache()) return null;
+  try {
+    const snap = await Promise.race([
+      db.ref(`karaoke/ytCache/${key}`).once("value"),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 1500))
+    ]);
+    const val = snap && snap.val();
+    if (val && Array.isArray(val.items) && Date.now() - (val.ts || 0) < YT_CACHE_TTL_MS) {
+      const all = readYtCache();
+      all[key] = val;
+      writeYtCache(all);
+      return val.items;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function saveCachedYt(qNorm, items) {
+  const key = ytCacheKey(qNorm);
+  const entry = { ts: Date.now(), items };
+  const all = readYtCache();
+  all[key] = entry;
+  writeYtCache(all);
+  if (hasSharedCache()) db.ref(`karaoke/ytCache/${key}`).set(entry).catch(() => {});
+}
+
+// Todo lo que ya salió en búsquedas anteriores también se puede encontrar sin gastar cuota
+function cachedYtPool() {
+  const pool = [];
+  Object.values(readYtCache()).forEach((e) => (e.items || []).forEach((x) => pool.push(x)));
+  return pool;
+}
+
+function toYtResult(x) {
+  return {
+    videoId: x.v,
+    title: x.t,
+    thumb: `https://i.ytimg.com/vi/${x.v}/mqdefault.jpg`,
+    channelTitle: x.c || "",
+    source: "youtube"
+  };
+}
+
+function matchYtLocal(qNorm, tokens, excludeIds) {
+  const normFn = window.normalizeMediaText;
+  const seen = new Set(excludeIds);
+  const exact = [];
+  const loose = [];
+  const consider = (x) => {
+    if (!x || !x.v || seen.has(x.v) || isSongBlocked(x.v, x.c)) return;
+    const hay = x.n || normFn(`${x.t} ${x.c || ""}`);
+    if (hay.includes(qNorm)) { seen.add(x.v); exact.push(x); }
+    else if (tokens.every((tok) => hay.includes(tok))) { seen.add(x.v); loose.push(x); }
+  };
+  cachedYtPool().forEach(consider);
+  ytCatalog.forEach(consider);
+  return [...exact, ...loose].slice(0, MAX_RESULTS_PER_SOURCE).map(toYtResult);
+}
+
+async function fetchYtApi(q) {
+  const query = encodeURIComponent(q + " karaoke");
+  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q=${query}&key=${YOUTUBE_API_KEY}`;
+  const res = await fetch(url);
+  const json = await res.json();
+  if (json && json.error) throw new Error((json.error && json.error.message) || "Error de YouTube");
+  return (json.items || [])
+    .filter((it) => it && it.id && it.id.videoId)
+    .map((it) => ({
+      v: it.id.videoId,
+      t: decodeHtmlEntities(it.snippet.title || ""),
+      c: decodeHtmlEntities(it.snippet.channelTitle || "")
+    }));
+}
+
+function appendYoutubeButton(resultsDiv, q) {
+  if (!resultsDiv) return;
+  const wrap = document.createElement("div");
+  wrap.className = "yt-more";
+  wrap.style.cssText = "text-align:center;padding:14px 0 4px;";
+  wrap.innerHTML = `<p class="guest-text-large" style="margin:0 0 8px;">¿No está tu canción?</p>
+    <button type="button" class="btn-outline btn-lg-guest">${icon("globe")}Buscar en YouTube</button>`;
+  wrap.querySelector("button").addEventListener("click", () => searchOnYoutube(q));
+  resultsDiv.appendChild(wrap);
+}
+
+// Estado de la última búsqueda (para el botón "Buscar en YouTube")
+let lastLocalMatches = [];
+let lastCatalogMatches = [];
+
 async function searchYouTube() {
   bindBlockedListsSync();
 
@@ -377,6 +553,7 @@ async function searchYouTube() {
   const q = (inputEl?.value || "").trim();
   if (!q) return;
   const resultsDiv = document.getElementById("search-results");
+  setSearchIdle(false); // el bloque sube con animación para dar espacio a los resultados
   document.getElementById("search-hint")?.classList.add("hidden");
   resultsDiv?.classList.remove("hidden");
 
@@ -386,7 +563,7 @@ async function searchYouTube() {
   const tokens = qNorm.split(" ").filter(Boolean);
 
   if (resultsDiv) {
-    resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
+    resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando...</p>";
   }
 
   let catalog = localCatalogCache;
@@ -396,66 +573,79 @@ async function searchYouTube() {
     refreshLocalCatalogInBackground();
   }
 
-  const localMatches = filterLocalCatalog(catalog, qNorm, tokens).slice(0, 8);
+  const localMatches = filterLocalCatalog(catalog, qNorm, tokens).slice(0, MAX_RESULTS_PER_SOURCE);
 
   if (status.soloLocalManual || !status.wanOnline) {
     if (localMatches.length > 0) {
       renderSearchResults(resultsDiv, localMatches);
     } else if (resultsDiv) {
       resultsDiv.innerHTML = catalog.length
-        ? `<p class='guest-text-large'>No hay coincidencias locales para "${q}".</p>`
-        : "<p class='guest-text-large'>Sin conexión a internet y sin catálogo local disponible.</p>";
+        ? noResultsHtml(`No hay coincidencias locales para "${escapeHtml(q)}".`)
+        : noResultsHtml("Sin conexión a internet y sin catálogo local disponible.");
     }
     return;
   }
 
-  let ytMatches = [];
-  try {
-    const query = encodeURIComponent(q + " karaoke");
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q=${query}&key=${YOUTUBE_API_KEY}`;
-    const res = await fetch(url);
-    const json = await res.json();
+  await loadYtCatalog();
+  const catalogMatches = matchYtLocal(qNorm, tokens, []);
+  lastLocalMatches = localMatches;
+  lastCatalogMatches = catalogMatches;
 
-    if (Array.isArray(json.items) && json.items.length) {
-      const seenKeys = new Set(
-        localMatches.map((m) => normFn(`${m.artist || ""} ${m.title || ""}`))
-      );
-      ytMatches = json.items
-        .filter((item) => {
-          const vid = item?.id?.videoId;
-          const channel = item?.snippet?.channelTitle || "";
-          if (!vid || isSongBlocked(vid, channel)) return false;
-          const titleNorm = normFn(item?.snippet?.title || "");
-          return !seenKeys.has(titleNorm);
-        })
-        .slice(0, 8)
-        .map((item) => ({
-          videoId: item.id.videoId,
-          title: (item.snippet.title || "").replace(/'/g, "").replace(/"/g, ""),
-          thumb: (item.snippet.thumbnails.high || item.snippet.thumbnails.medium || item.snippet.thumbnails.default).url,
-          channelTitle: item.snippet.channelTitle || "",
-          source: "youtube"
-        }));
-    }
-  } catch (err) {
-    if (localMatches.length > 0) {
-      renderSearchResults(resultsDiv, localMatches);
+  // Hay algo sin gastar cuota: se muestra, con la opción de ir a YouTube
+  if (localMatches.length || catalogMatches.length) {
+    renderSearchResults(resultsDiv, [...localMatches, ...catalogMatches]);
+    appendYoutubeButton(resultsDiv, q);
+    return;
+  }
+
+  // No hay nada local: se busca en YouTube automáticamente (para quien no ve el botón)
+  await searchOnYoutube(q);
+}
+
+async function searchOnYoutube(q) {
+  const resultsDiv = document.getElementById("search-results");
+  const normFn = window.normalizeMediaText || ((s) => String(s || "").toLowerCase().trim());
+  const qNorm = normFn(q);
+  const localMatches = lastLocalMatches;
+  const shownIds = new Set(lastCatalogMatches.map((m) => m.videoId));
+
+  resultsDiv?.querySelector(".yt-more")?.remove();
+  if (resultsDiv && !resultsDiv.children.length) {
+    resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en YouTube...</p>";
+  }
+
+  let items = await getCachedYt(qNorm);
+  if (!items) {
+    try {
+      items = await fetchYtApi(q);
+      saveCachedYt(qNorm, items);
+    } catch (err) {
+      if (localMatches.length || lastCatalogMatches.length) {
+        renderSearchResults(resultsDiv, [...localMatches, ...lastCatalogMatches]);
+        resultsDiv?.insertAdjacentHTML("beforeend",
+          "<p class='guest-text-large' style='color:#6E5648;text-align:center;'>YouTube no respondió (conexión o límite diario). Elige una de estas.</p>");
+        return;
+      }
+      if (resultsDiv) {
+        resultsDiv.innerHTML = noResultsHtml("Error buscando en YouTube (conexión o límite diario de búsquedas). Prueba con otro nombre.");
+      }
       return;
     }
-    if (resultsDiv) {
-      resultsDiv.innerHTML = "<p class='guest-text-large' style='color:#a85555;'>Error buscando en YouTube. Revisa tu conexión o API Key.</p>";
-    }
-    return;
   }
 
-  const combined = [...localMatches, ...ytMatches];
+  const seenKeys = new Set(localMatches.map((m) => normFn(`${m.artist || ""} ${m.title || ""}`)));
+  const ytMatches = items
+    .filter((x) => !shownIds.has(x.v) && !isSongBlocked(x.v, x.c) && !seenKeys.has(normFn(x.t)))
+    .slice(0, MAX_RESULTS_PER_SOURCE)
+    .map(toYtResult);
+
+  const combined = [...localMatches, ...lastCatalogMatches, ...ytMatches];
   if (!combined.length) {
     if (resultsDiv) {
-      resultsDiv.innerHTML = "<p class='guest-text-large'>No se encontraron resultados. Intenta con otro término.</p>";
+      resultsDiv.innerHTML = noResultsHtml("No se encontraron resultados. Intenta con otro término.");
     }
     return;
   }
-
   renderSearchResults(resultsDiv, combined);
 }
 
@@ -506,8 +696,8 @@ function confirmSong() {
   document.getElementById("guest-search-panel")?.classList.add("hidden");
   document.getElementById("confirm-card")?.classList.add("hidden");
   document.getElementById("added-summary").innerHTML = !hadCurrent && count === 0
-    ? `<strong>${songToAssign.title}</strong> quedó lista en TV para <strong>${singer}</strong>.<br>Esperando Play para iniciar.`
-    : `<strong>${songToAssign.title}</strong> quedó asignada para <strong>${singer}</strong>.<br>Hay <strong>${count}</strong> canción(es) en la cola.`;
+    ? `<strong>${escapeHtml(songToAssign.title)}</strong> quedó lista en TV para <strong>${escapeHtml(singer)}</strong>.<br>Esperando Play para iniciar.`
+    : `<strong>${escapeHtml(songToAssign.title)}</strong> quedó asignada para <strong>${escapeHtml(singer)}</strong>.<br>Hay <strong>${count}</strong> canción(es) en la cola.`;
   document.getElementById("added-card")?.classList.remove("hidden");
   tabletPendingSong = null;
 }
@@ -521,6 +711,7 @@ function resetGuestSearch() {
   const sr = document.getElementById("search-results");
   if (sr) { sr.innerHTML = ""; sr.classList.remove("hidden"); }
   document.getElementById("search-hint")?.classList.remove("hidden");
+  setSearchIdle(true);
   document.getElementById("confirm-card")?.classList.add("hidden");
   document.getElementById("added-card")?.classList.add("hidden");
   document.getElementById("guest-search-panel")?.classList.remove("hidden");

@@ -1,4 +1,5 @@
 let tvPlayer;
+let tvCcOffFor = null; // video al que ya se le apagaron los subtítulos (una vez por video)
 let tvUnlocked = false;
 let isTransitioning = false;
 let waitingForManualPlay = false;
@@ -9,6 +10,13 @@ let progressInterval = null;
 let activeSourceType = "youtube"; // "youtube" | "local"
 let activeMediaKey = "";
 let latestQueueMap = {};
+let tvListenersBound = false;
+let lastHandledCurrentKey = "";
+
+function songKey(song) {
+  if (!song) return "";
+  return `${song.createdAt || ""}|${song.videoId || song.file || song.localUrl || ""}|${song.singer || ""}`;
+}
 
 // Audios exclusivos de TV (PC)
 let tvWaitAudio = null;
@@ -85,52 +93,6 @@ function stopTvVideoImmediately() {
   stopLocalVideoImmediately();
 }
 
-const BLOCKED_VIDEOS_KEY = "karaoke_blocked_videos_v1";
-const BLOCKED_CHANNELS_KEY = "karaoke_blocked_channels_v1";
-const BLOCKED_TTL_MS = 1000 * 60 * 60 * 24 * 7;
-
-function loadBlockedMap(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    const now = Date.now();
-    const cleaned = {};
-    Object.entries(parsed).forEach(([k, exp]) => {
-      if (typeof exp === "number" && exp > now) cleaned[k] = exp;
-    });
-    return cleaned;
-  } catch (e) {
-    return {};
-  }
-}
-
-function saveBlockedMap(key, mapObj) {
-  try { localStorage.setItem(key, JSON.stringify(mapObj)); } catch (e) {}
-}
-
-let blockedVideosMap = loadBlockedMap(BLOCKED_VIDEOS_KEY);
-let blockedChannelsMap = loadBlockedMap(BLOCKED_CHANNELS_KEY);
-
-window.karaokeIsSongBlocked = function (videoId, channelTitle) {
-  const now = Date.now();
-  const vid = (videoId || "").trim();
-  const ch = (channelTitle || "").trim().toLowerCase();
-  if (vid && blockedVideosMap[vid] && blockedVideosMap[vid] > now) return true;
-  if (ch && blockedChannelsMap[ch] && blockedChannelsMap[ch] > now) return true;
-  return false;
-};
-
-window.karaokeBlockVideoAndUploader = function (videoId, channelTitle) {
-  const exp = Date.now() + BLOCKED_TTL_MS;
-  const vid = (videoId || "").trim();
-  const ch = (channelTitle || "").trim().toLowerCase();
-  if (vid) blockedVideosMap[vid] = exp;
-  if (ch) blockedChannelsMap[ch] = exp;
-  saveBlockedMap(BLOCKED_VIDEOS_KEY, blockedVideosMap);
-  saveBlockedMap(BLOCKED_CHANNELS_KEY, blockedChannelsMap);
-};
-
 function initTvParticles() {
   const container = document.getElementById("tv-particles");
   if (!container || container.childElementCount > 0) return;
@@ -140,7 +102,7 @@ function initTvParticles() {
     p.className = "tv-particle";
     p.textContent = symbols[Math.floor(Math.random() * symbols.length)];
     p.style.left = `${Math.random() * 100}%`;
-    p.style.fontSize = `${14 + Math.random() * 20}px`;
+    p.style.fontSize = `${(1.8 + Math.random() * 2.6).toFixed(2)}vw`;
     p.style.animationDuration = `${9 + Math.random() * 10}s`;
     p.style.animationDelay = `${Math.random() * 8}s`;
     container.appendChild(p);
@@ -159,29 +121,49 @@ function ensureTvPlayer(onReadyCallback) {
   tvPlayer = new YT.Player("tv-player", {
     height: "100%",
     width: "100%",
-    playerVars: { autoplay: 1, controls: 1, rel: 0, playsinline: 1, origin: window.location.origin },
+    playerVars: { autoplay: 1, controls: 1, rel: 0, cc_load_policy: 0, playsinline: 1, origin: window.location.origin },
     events: {
       onReady: () => {
         if (typeof onReadyCallback === "function") onReadyCallback();
       },
       onStateChange: (ev) => {
         if (activeSourceType !== "youtube") return;
-        if (ev.data === 1) syncTvWaitMusic(false);
+        if (ev.data === 1) {
+          syncTvWaitMusic(false);
+          // subtítulos apagados por defecto (se pueden activar con el botón CC del reproductor)
+          try {
+            const vid = tvPlayer.getVideoData && tvPlayer.getVideoData().video_id;
+            if (vid && vid !== tvCcOffFor) {
+              tvCcOffFor = vid;
+              tvPlayer.unloadModule("captions");
+              tvPlayer.unloadModule("cc");
+            }
+          } catch (e) {}
+        }
+        if (ev.data === 1 || ev.data === 2) pushTvProgressNow();
         if (ev.data === 0) handleSongEnded();
       },
-      onError: () => {
+      onError: (ev) => {
         if (activeSourceType !== "youtube") return;
         const st = KaraokeSync.getStatus ? KaraokeSync.getStatus() : {};
         if (st.wanOnline === false) {
           waitingForManualPlay = true;
           const nowEl = document.getElementById("tv-now-playing");
           if (nowEl && currentSongMeta) {
-            nowEl.innerHTML = `<strong>${currentSongMeta.singer || "Invitado"}</strong><br>${currentSongMeta.title} <span style="opacity:0.75;">(Sin conexión para YouTube)</span>`;
+            nowEl.innerHTML = `<strong>${escapeHtml(currentSongMeta.singer || "Invitado")}</strong><br>${escapeHtml(currentSongMeta.title)} <span style="opacity:0.75;">(Sin conexión para YouTube)</span>`;
           }
           return;
         }
-        if (currentSongMeta) {
-          window.karaokeBlockVideoAndUploader(currentSongMeta.videoId, currentSongMeta.channelTitle);
+        // 101/150: el dueño no permite reproducir fuera de YouTube -> se bloquea video y canal.
+        // 100: el video ya no existe o es privado -> solo ese video.
+        // 2/5: errores momentáneos del reproductor -> no se bloquea nada.
+        const code = Number(ev && ev.data);
+        if (currentSongMeta && typeof window.karaokeBlockVideoAndUploader === "function") {
+          if (code === 101 || code === 150) {
+            window.karaokeBlockVideoAndUploader(currentSongMeta.videoId, currentSongMeta.channelTitle);
+          } else if (code === 100) {
+            window.karaokeBlockVideoAndUploader(currentSongMeta.videoId, "");
+          }
         }
         handleSongEnded();
       }
@@ -243,7 +225,9 @@ function startCurrentVideo(song) {
         vid.src = url;
         vid.load();
       }
-      vid.onplay = () => syncTvWaitMusic(false);
+      vid.onplay = () => { syncTvWaitMusic(false); pushTvProgressNow(); };
+      vid.onpause = () => pushTvProgressNow();
+      vid.onseeked = () => pushTvProgressNow();
       vid.onended = () => handleSongEnded();
       vid.onerror = (err) => {
         console.warn("Error reproduciendo video local:", url, err);
@@ -294,6 +278,7 @@ function tvPrepareNext(autoPlayIfReady = false) {
     return;
   }
   const [firstKey, nextSong] = entries[0];
+  lastHandledCurrentKey = songKey(nextSong);
   KaraokeSync.setCurrent(nextSong);
   KaraokeSync.removeQueueItem(firstKey);
   if (autoPlayIfReady || autoStartEnabled) {
@@ -303,40 +288,48 @@ function tvPrepareNext(autoPlayIfReady = false) {
   }
 }
 
+function buildTvProgress() {
+  if (!currentSongMeta) return null;
+  const base = {
+    videoId: currentSongMeta.videoId || "",
+    title: currentSongMeta.title || "",
+    singer: currentSongMeta.singer || ""
+  };
+  if (activeSourceType === "local") {
+    const vid = getLocalVideoEl();
+    if (!vid || !vid.duration || isNaN(vid.duration)) return null;
+    return {
+      ...base,
+      currentTime: Math.round((vid.currentTime || 0) * 100) / 100,
+      duration: Math.floor(vid.duration || 0),
+      playerState: vid.paused ? 2 : 1,
+      ts: Date.now()
+    };
+  }
+  if (!tvPlayer || typeof tvPlayer.getCurrentTime !== "function") return null;
+  const duration = Math.floor(tvPlayer.getDuration() || 0);
+  if (duration <= 0) return null;
+  return {
+    ...base,
+    currentTime: Math.round((tvPlayer.getCurrentTime() || 0) * 100) / 100,
+    duration,
+    playerState: typeof tvPlayer.getPlayerState === "function" ? tvPlayer.getPlayerState() : -1,
+    ts: Date.now()
+  };
+}
+
+// Publica el progreso de inmediato (play, pausa, salto de tiempo) para que el teleprompter no espere al ciclo normal
+function pushTvProgressNow() {
+  const prog = buildTvProgress();
+  if (prog) KaraokeSync.setProgress(prog, { force: true });
+}
+
 function startTvProgressLoop() {
   clearInterval(progressInterval);
   progressInterval = setInterval(() => {
-    if (!currentSongMeta) return;
-    if (activeSourceType === "local") {
-      const vid = getLocalVideoEl();
-      if (!vid || !vid.duration || isNaN(vid.duration)) return;
-      KaraokeSync.setProgress({
-        videoId: currentSongMeta.videoId || "",
-        title: currentSongMeta.title || "",
-        singer: currentSongMeta.singer || "",
-        currentTime: Math.floor(vid.currentTime || 0),
-        duration: Math.floor(vid.duration || 0),
-        playerState: vid.paused ? 2 : 1,
-        ts: Date.now()
-      });
-      return;
-    }
-    if (!tvPlayer || typeof tvPlayer.getCurrentTime !== "function") return;
-    const duration = Math.floor(tvPlayer.getDuration() || 0);
-    const currentTime = Math.floor(tvPlayer.getCurrentTime() || 0);
-    const state = typeof tvPlayer.getPlayerState === "function" ? tvPlayer.getPlayerState() : -1;
-    if (duration > 0) {
-      KaraokeSync.setProgress({
-        videoId: currentSongMeta.videoId || "",
-        title: currentSongMeta.title || "",
-        singer: currentSongMeta.singer || "",
-        currentTime,
-        duration,
-        playerState: state,
-        ts: Date.now()
-      });
-    }
-  }, 1500);
+    const prog = buildTvProgress();
+    if (prog) KaraokeSync.setProgress(prog);
+  }, 1000);
 }
 
 function initTV() {
@@ -354,6 +347,7 @@ function initTV() {
       ensureTvAudios();
       ensureTvPlayer();
       if (currentSongMeta) {
+        lastHandledCurrentKey = songKey(currentSongMeta);
         if (autoStartEnabled) startCurrentVideo(currentSongMeta);
         else showNextUpAndWait(currentSongMeta);
       } else {
@@ -361,6 +355,10 @@ function initTV() {
       }
     });
   }
+
+  // Los listeners se registran una sola vez, aunque se cambie de vista varias veces
+  if (tvListenersBound) return;
+  tvListenersBound = true;
 
   KaraokeSync.on("karaoke/settings/waitAudio", (snap) => {
     waitAudioEnabled = snap.val() !== false;
@@ -400,8 +398,8 @@ function initTV() {
     const qDiv = document.getElementById("tv-queue");
     if (qDiv) {
       qDiv.innerHTML = items.length
-        ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${it.singer}</strong><br>${it.title}</div>`).join("")
-        : "<p style='opacity:0.65;'>La fila está vacía</p>";
+        ? items.slice(0, 6).map((it, i) => `<div class="tv-queue-item"><strong>${i + 1}. ${escapeHtml(it.singer)}</strong><br>${escapeHtml(it.title)}</div>`).join("")
+        : emptyQueueHtml();
     }
 
     if (tvUnlocked && !isTransitioning && !waitingForManualPlay && !currentSongMeta && entries.length > 0) {
@@ -413,6 +411,7 @@ function initTV() {
     const cur = snap.val();
     const nowEl = document.getElementById("tv-now-playing");
     if (!cur) {
+      lastHandledCurrentKey = "";
       currentSongMeta = null;
       pendingSong = null;
       waitingForManualPlay = false;
@@ -424,8 +423,12 @@ function initTV() {
     }
     currentSongMeta = cur;
     pendingSong = cur;
-    if (nowEl) nowEl.innerHTML = `<strong>${cur.singer}</strong><br>${cur.title}`;
+    if (nowEl) nowEl.innerHTML = `<strong>${escapeHtml(cur.singer)}</strong><br>${escapeHtml(cur.title)}`;
     if (tvUnlocked && !isTransitioning) {
+      // El eco de Firebase de una canción ya atendida no debe reiniciar ni detener el video
+      const key = songKey(cur);
+      if (key === lastHandledCurrentKey) return;
+      lastHandledCurrentKey = key;
       if (autoStartEnabled) startCurrentVideo(cur);
       else showNextUpAndWait(cur);
     }
@@ -481,7 +484,11 @@ function initTV() {
       stopTvVideoImmediately();
       handleSongEnded();
     }
+    if (cmd.action === "applause") {
+      playTvApplause();
+    }
     if (cmd.action === "idle") {
+      lastHandledCurrentKey = "";
       isTransitioning = false;
       waitingForManualPlay = false;
       currentSongMeta = null;
@@ -509,6 +516,7 @@ function handleSongEnded() {
     const entries = Object.entries(data).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
     if (!entries.length) {
       isTransitioning = false;
+      lastHandledCurrentKey = "";
       currentSongMeta = null;
       pendingSong = null;
       waitingForManualPlay = false;
@@ -517,6 +525,7 @@ function handleSongEnded() {
       return;
     }
     const [nextKey, nextSong] = entries[0];
+    lastHandledCurrentKey = songKey(nextSong);
     KaraokeSync.removeQueueItem(nextKey);
     KaraokeSync.setCurrent(nextSong);
     isTransitioning = false;

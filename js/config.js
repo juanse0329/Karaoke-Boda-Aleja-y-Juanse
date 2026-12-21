@@ -41,7 +41,7 @@ window.getLanServerUrl = getLanServerUrl;
 window.setLanServerUrl = setLanServerUrl;
 
 const LAN_HEALTH_TIMEOUT_MS = 1800;
-const PROGRESS_PUSH_MIN_MS = 2500;
+const PROGRESS_PUSH_MIN_MS = 900;
 const LAN_FAILURE_COOLDOWN_MS = 12000;
 
 const firebaseConfig = {
@@ -94,6 +94,24 @@ function normalizeMediaText(str) {
 
 window.normalizeMediaText = normalizeMediaText;
 
+function escapeHtml(str) {
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function decodeHtmlEntities(str) {
+  const t = document.createElement("textarea");
+  t.innerHTML = String(str || "");
+  return t.value;
+}
+
+window.escapeHtml = escapeHtml;
+window.decodeHtmlEntities = decodeHtmlEntities;
+
 const KaraokeSync = (function () {
   const listeners = new Map();
   const MODE_STORAGE_KEY = "karaoke_manual_mode_v1";
@@ -121,6 +139,9 @@ const KaraokeSync = (function () {
   let wanOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
 
   let healthInFlight = null;
+  let firebaseConnected = null; // null = desconocido
+  let lanClients = null;
+  let lanLatencyMs = null;
   let pushInFlight = false;
   let pendingLanPatch = null;
   let lanCooldownUntil = 0;
@@ -135,6 +156,8 @@ const KaraokeSync = (function () {
   let lastStatusSignature = "";
   let started = false;
   let applyingRemoteMode = false;
+  // Tras conectar a la LAN, el último comando que guarda el servidor es historia: no se ejecuta
+  let lanSkipInitialCmd = true;
 
   const cache = {
     current: null,
@@ -152,7 +175,78 @@ const KaraokeSync = (function () {
     audioCommand: null
   };
 
+  // Rutas cuyo último valor se reenvía a quien se suscriba tarde (p. ej. al cambiar de vista)
+  const NO_REPLAY = new Set([
+    "karaoke/command",
+    "karaoke/audioCommand",
+    "karaoke/rtc",
+    "karaoke/syncStatus",
+    "karaoke/settings/soloLocal"
+  ]);
+  const lastValues = new Map();
+  const seenCmdTs = [];
+
+  function acceptCmd(cmd) {
+    if (!cmd || !cmd.ts || seenCmdTs.includes(cmd.ts)) return false;
+    seenCmdTs.push(cmd.ts);
+    if (seenCmdTs.length > 60) seenCmdTs.shift();
+    return true;
+  }
+
+  // ---- Mensajes de señalización del espejo en vivo (WebRTC) ----
+  const RTC_ID_SEEN = new Set();
+  const RTC_START_TS = Date.now();
+
+  function deliverRtc(msg) {
+    if (!msg || msg.type !== "rtc" || !msg.id || RTC_ID_SEEN.has(msg.id)) return;
+    RTC_ID_SEEN.add(msg.id);
+    if (RTC_ID_SEEN.size > 400) RTC_ID_SEEN.delete(RTC_ID_SEEN.values().next().value);
+    emit("karaoke/rtc", msg);
+  }
+
+  async function sendRtc(partial) {
+    const msg = { type: "rtc", id: Math.random().toString(36).slice(2) + Date.now().toString(36), ts: Date.now(), ...partial };
+    if (manualMode === "lan") {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
+      try {
+        await fetch(`${LAN_SERVER_URL}/api/command`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ctrl ? ctrl.signal : undefined,
+          body: JSON.stringify(msg)
+        });
+      } catch (e) {}
+      if (t) clearTimeout(t);
+      return true;
+    }
+    if (HAS_FIREBASE && firebaseConnected !== false) {
+      try {
+        const ref = db.ref("karaoke/rtc").push();
+        await ref.set(msg);
+        setTimeout(() => ref.remove().catch(() => {}), 30000);
+        return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function syncCacheFromPath(path, val) {
+    if (path === "karaoke/current") cache.current = val || null;
+    else if (path === "karaoke/queue") cache.queue = val && typeof val === "object" ? val : {};
+    else if (path === "karaoke/history") cache.history = val && typeof val === "object" ? val : {};
+    else if (path === "karaoke/progress") cache.progress = val || null;
+    else if (path.startsWith("karaoke/settings/")) {
+      const k = path.slice("karaoke/settings/".length);
+      if (k !== "soloLocal" && val !== null && val !== undefined) cache.settings[k] = val;
+    }
+  }
+
   function emit(path, val) {
+    if (!NO_REPLAY.has(path)) {
+      lastValues.set(path, val);
+      syncCacheFromPath(path, val);
+    }
     const set = listeners.get(path);
     if (!set) return;
     const snap = { val: () => val };
@@ -170,13 +264,17 @@ const KaraokeSync = (function () {
       wanOnline,
       soloLocalManual,
       effectiveSoloLocal,
+      firebaseConnected,
+      lanClients,
+      lanLatencyMs,
+      hasFirebase: HAS_FIREBASE,
       transportMode: manualMode
     };
   }
 
   function emitStatusIfChanged() {
     const st = getStatus();
-    const sig = `${st.manualMode}|${st.lanReachable}|${st.wanOnline}|${st.soloLocalManual}|${st.lanUrl}`;
+    const sig = `${st.manualMode}|${st.lanReachable}|${st.wanOnline}|${st.soloLocalManual}|${st.lanUrl}|${st.firebaseConnected}|${st.lanClients}|${st.lanLatencyMs}`;
     if (sig !== lastStatusSignature) {
       lastStatusSignature = sig;
       emit("karaoke/syncStatus", st);
@@ -214,11 +312,13 @@ const KaraokeSync = (function () {
     }
 
     sseConnecting = true;
+    connCmdBaselined = false;
     try {
       const es = new EventSource(`${LAN_SERVER_URL}/api/events`);
       sseSource = es;
 
       es.onopen = () => {
+        lanSkipInitialCmd = true;
         sseConnecting = false;
         sseBackoffMs = 4000;
         lanCooldownUntil = 0;
@@ -235,7 +335,8 @@ const KaraokeSync = (function () {
       es.addEventListener("command", (ev) => {
         try {
           const cmd = JSON.parse(ev.data);
-          if (cmd && cmd.ts && cmd.ts > lastCmdTs) {
+          if (cmd && cmd.type === "rtc") { deliverRtc(cmd); return; }
+          if (acceptCmd(cmd)) {
             lastCmdTs = cmd.ts;
             cache.command = cmd;
             emit("karaoke/command", cmd);
@@ -260,12 +361,141 @@ const KaraokeSync = (function () {
     }
   }
 
+  // ---- Orden de conexión (modo + solo local) que viaja por el servidor LAN ----
+  // El admin la publica al cambiar de modo o de "solo local". Los dispositivos que están
+  // en LAN la reciben por SSE, aunque no tengan internet, y la aplican una sola vez (por ts).
+  let lastConnCmdTs = 0;
+  let connCmdBaselined = false; // el primer estado tras conectar solo fija la referencia
+
+  function applySoloLocalLocal(value) {
+    const v = Boolean(value);
+    if (v === soloLocalManual) return;
+    soloLocalManual = v;
+    cache.settings.soloLocal = v;
+    try { localStorage.setItem(SOLO_LOCAL_STORAGE_KEY, v ? "1" : "0"); } catch (e) {}
+    emit("karaoke/settings/soloLocal", soloLocalManual);
+    emitStatusIfChanged();
+  }
+
+  function handleConnCmd(cmd, fromSSE) {
+    if (!cmd || typeof cmd !== "object") return;
+    const ts = Number(cmd.ts) || 0;
+    if (!fromSSE) { // lectura inicial: solo se toma como referencia, no se ejecuta
+      if (ts > lastConnCmdTs) lastConnCmdTs = ts;
+      return;
+    }
+    if (ts <= lastConnCmdTs) return;
+    lastConnCmdTs = ts;
+    if (typeof cmd.soloLocal === "boolean") applySoloLocalLocal(cmd.soloLocal);
+    if ((cmd.mode === "cloud" || cmd.mode === "lan") && cmd.mode !== manualMode) {
+      setMode(cmd.mode, { fromRemote: true }).catch(() => {});
+    }
+  }
+
+  async function broadcastConnCmd() {
+    if (manualMode !== "lan") return false;
+    const cmd = { mode: manualMode, soloLocal: soloLocalManual, ts: Date.now() };
+    return broadcastConnCmdObj(cmd);
+  }
+
+  async function broadcastConnCmdObj(cmd) {
+    lastConnCmdTs = Math.max(lastConnCmdTs, cmd.ts);
+    // Envío directo (no pasa por la cola de pushLanState: debe salir ya, antes de cambiar de modo)
+    return postLanSettings({ connCmd: cmd });
+  }
+
+  // ---- Orden "actualizar todos los dispositivos" (Firebase + servidor LAN) ----
+  let lastReloadTs = 0;
+  let pendingReload = false;
+
+  function isTvPlaying() {
+    return document.body.classList.contains("video-playing") &&
+      !document.getElementById("view-tv")?.classList.contains("hidden");
+  }
+
+  // Vuelve a bajar los archivos de la app saltándose la caché del navegador
+  // (recargar la página no basta: el navegador puede reutilizar estilos viejos)
+  async function refreshAppFiles() {
+    const files = [...document.querySelectorAll('link[rel="stylesheet"], script[src]')]
+      .map((el) => el.href || el.src)
+      .filter((u) => u.startsWith(location.origin));
+    files.push(location.href.split("#")[0]);
+    const all = Promise.all(files.map((u) => fetch(u, { cache: "reload" }).catch(() => {})));
+    await Promise.race([all, new Promise((r) => setTimeout(r, 6000))]);
+  }
+
+  async function doReload() {
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+        navigator.serviceWorker.getRegistration().then((r) => { if (r) r.update(); }).catch(() => {});
+      }
+    } catch (e) {}
+    await refreshAppFiles();
+    location.reload();
+  }
+
+  function requestAppReload() {
+    if (isTvPlaying()) { pendingReload = true; return; } // la TV espera a que termine la canción
+    doReload();
+  }
+
+  function handleReloadCmd(cmd, act) {
+    if (!cmd || typeof cmd !== "object") return;
+    const ts = Number(cmd.ts) || 0;
+    if (!act) { if (ts > lastReloadTs) lastReloadTs = ts; return; }
+    if (ts <= lastReloadTs) return;
+    lastReloadTs = ts;
+    requestAppReload();
+  }
+
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => {
+      if (pendingReload && !isTvPlaying()) { pendingReload = false; setTimeout(doReload, 800); }
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  async function postLanSettings(settingsObj) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
+    try {
+      const res = await fetch(`${LAN_SERVER_URL}/api/state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify({
+          settings: settingsObj,
+          transportMode: "lan",
+          soloLocal: soloLocalManual,
+          wanOnline
+        })
+      });
+      if (t) clearTimeout(t);
+      return res.ok;
+    } catch (e) {
+      if (t) clearTimeout(t);
+      return false;
+    }
+  }
+
+  async function reloadAll() {
+    const cmd = { ts: Date.now() };
+    lastReloadTs = cmd.ts;
+    const jobs = [postLanSettings({ reloadCmd: cmd })];
+    if (HAS_FIREBASE) jobs.push(db.ref("karaoke/settings/reloadCmd").set(cmd).then(() => true).catch(() => false));
+    const results = await Promise.all(jobs);
+    return results.some(Boolean);
+  }
+
   function applyLanSnapshot(state, fromSSE = false) {
     if (!state || typeof state !== "object") return;
 
+    const actOnConnCmd = fromSSE && connCmdBaselined;
+    connCmdBaselined = true;
     if (state.settings && typeof state.settings === "object") {
       Object.entries(state.settings).forEach(([k, v]) => {
         if (k === "soloLocal") return;
+        if (k === "connCmd") { handleConnCmd(v, actOnConnCmd); return; }
+        if (k === "reloadCmd") { handleReloadCmd(v, actOnConnCmd); return; }
         if (cache.settings[k] !== v) {
           cache.settings[k] = v;
           emit(`karaoke/settings/${k}`, v);
@@ -298,10 +528,16 @@ const KaraokeSync = (function () {
       emit("karaoke/progress", cache.progress);
     }
 
-    if (state.lastCommand && state.lastCommand.ts && state.lastCommand.ts > lastCmdTs) {
-      lastCmdTs = state.lastCommand.ts;
-      cache.command = state.lastCommand;
-      emit("karaoke/command", state.lastCommand);
+    const skipCmd = lanSkipInitialCmd;
+    lanSkipInitialCmd = false;
+    if (state.lastCommand) {
+      if (skipCmd) {
+        acceptCmd(state.lastCommand);
+      } else if (!(state.lastCommand && state.lastCommand.type === "rtc") && acceptCmd(state.lastCommand)) {
+        lastCmdTs = state.lastCommand.ts;
+        cache.command = state.lastCommand;
+        emit("karaoke/command", state.lastCommand);
+      }
     }
   }
 
@@ -316,12 +552,22 @@ const KaraokeSync = (function () {
       const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       const t = ctrl ? setTimeout(() => ctrl.abort(), LAN_HEALTH_TIMEOUT_MS) : null;
       try {
+        const t0 = Date.now();
         const res = await fetch(`${LAN_SERVER_URL}/health`, {
           cache: "no-store",
           signal: ctrl ? ctrl.signal : undefined
         });
         if (t) clearTimeout(t);
         lanReachable = Boolean(res && res.ok);
+        lanLatencyMs = lanReachable ? Date.now() - t0 : null;
+        if (lanReachable) {
+          try {
+            const j = await res.json();
+            lanClients = typeof j.clients === "number" ? j.clients : null;
+          } catch (e) { lanClients = null; }
+        } else {
+          lanClients = null;
+        }
         if (lanReachable) {
           lanCooldownUntil = 0;
           if (manualMode === "lan") connectSSE();
@@ -331,6 +577,8 @@ const KaraokeSync = (function () {
       } catch (e) {
         if (t) clearTimeout(t);
         lanReachable = false;
+        lanClients = null;
+        lanLatencyMs = null;
         lanCooldownUntil = Date.now() + LAN_FAILURE_COOLDOWN_MS;
       }
       emitStatusIfChanged();
@@ -416,10 +664,34 @@ const KaraokeSync = (function () {
       "karaoke/settings/audioVolume"
     ];
     paths.forEach((p) => {
+      const isCmdPath = p === "karaoke/command" || p === "karaoke/audioCommand";
+      let first = true;
       db.ref(p).on("value", (snap) => {
+        const isFirst = first;
+        first = false;
         if (manualMode === "lan") return;
-        emit(p, snap.val());
+        const val = snap.val();
+        // El primer valor de un comando es historia vieja: no se ejecuta
+        if (isFirst && isCmdPath) return;
+        if (p === "karaoke/command" && !acceptCmd(val)) return;
+        emit(p, val);
       });
+    });
+
+    db.ref(".info/connected").on("value", (snap) => {
+      firebaseConnected = snap.val() === true;
+      emitStatusIfChanged();
+    });
+
+    db.ref("karaoke/rtc").on("child_added", (snap) => {
+      const m = snap.val();
+      if (m && Number(m.ts) > RTC_START_TS - 3000) deliverRtc(m);
+    });
+
+    let reloadFirst = true;
+    db.ref("karaoke/settings/reloadCmd").on("value", (snap) => {
+      handleReloadCmd(snap.val(), !reloadFirst);
+      reloadFirst = false;
     });
 
     db.ref("karaoke/settings/manualMode").on("value", (snap) => {
@@ -447,12 +719,25 @@ const KaraokeSync = (function () {
     if (!listeners.has(path)) listeners.set(path, new Set());
     listeners.get(path).add(cb);
     if (path === "karaoke/syncStatus") cb({ val: () => getStatus() });
-    if (path === "karaoke/settings/soloLocal") cb({ val: () => soloLocalManual });
+    else if (path === "karaoke/settings/soloLocal") cb({ val: () => soloLocalManual });
+    else if (!NO_REPLAY.has(path) && lastValues.has(path)) {
+      const v = lastValues.get(path);
+      try { cb({ val: () => v }); } catch (e) {}
+    }
   }
 
   async function setMode(nextMode, opts = {}) {
     const mode = nextMode === "lan" ? "lan" : "cloud";
     const fromRemote = Boolean(opts && opts.fromRemote);
+    // Antes de salir de LAN, avisa por el servidor local a los dispositivos que no tienen internet
+    if (!fromRemote && manualMode === "lan" && mode === "cloud") {
+      try {
+        await Promise.race([
+          broadcastConnCmdObj({ mode: "cloud", soloLocal: soloLocalManual, ts: Date.now() }),
+          new Promise((r) => setTimeout(r, 2500))
+        ]);
+      } catch (e) {}
+    }
     manualMode = mode;
     try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch (e) {}
 
@@ -463,6 +748,8 @@ const KaraokeSync = (function () {
     if (mode === "lan") {
       lanCooldownUntil = 0;
       pendingLanPatch = null;
+      lanSkipInitialCmd = true;
+      closeSSE(); // reconecta si cambió la URL del servidor
       await checkLanHealth(true);
       if (lanReachable) {
         connectSSE();
@@ -505,6 +792,7 @@ const KaraokeSync = (function () {
     }
     if (manualMode === "lan") {
       pushLanState({ settings: { soloLocal: soloLocalManual } }).catch(() => {});
+      broadcastConnCmd().catch(() => {});
     }
 
     emit("karaoke/settings/soloLocal", soloLocalManual);
@@ -533,14 +821,19 @@ const KaraokeSync = (function () {
   }
 
   async function pushQueueItem(item) {
-    const key = "q_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+    let key = "q_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+    let ref = null;
+    if (manualMode !== "lan" && HAS_FIREBASE) {
+      ref = db.ref("karaoke/queue").push();
+      if (ref.key) key = ref.key;
+    }
     cache.queue = { ...(cache.queue || {}), [key]: item };
     emit("karaoke/queue", cache.queue);
     if (manualMode === "lan") {
       await pushLanState({ queue: cache.queue });
       return;
     }
-    if (HAS_FIREBASE) return db.ref("karaoke/queue").push(item).catch(() => {});
+    if (ref) return ref.set(item).catch(() => {});
   }
 
   async function removeQueueItem(key) {
@@ -556,21 +849,48 @@ const KaraokeSync = (function () {
   }
 
   async function pushHistoryItem(item) {
-    const key = "h_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+    let key = "h_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+    let ref = null;
+    if (manualMode !== "lan" && HAS_FIREBASE) {
+      ref = db.ref("karaoke/history").push();
+      if (ref.key) key = ref.key;
+    }
     cache.history = { ...(cache.history || {}), [key]: item };
     emit("karaoke/history", cache.history);
     if (manualMode === "lan") {
       await pushLanState({ history: cache.history });
       return;
     }
-    if (HAS_FIREBASE) return db.ref("karaoke/history").push(item).catch(() => {});
+    if (ref) return ref.set(item).catch(() => {});
   }
 
-  async function setProgress(prog) {
+  async function removeHistoryItem(key) {
+    const next = { ...(cache.history || {}) };
+    delete next[key];
+    cache.history = next;
+    emit("karaoke/history", cache.history);
+    if (manualMode === "lan") {
+      await pushLanState({ history: cache.history });
+      return;
+    }
+    if (HAS_FIREBASE) return db.ref("karaoke/history/" + key).remove().catch(() => {});
+  }
+
+  async function clearHistory() {
+    cache.history = {};
+    emit("karaoke/history", cache.history);
+    if (manualMode === "lan") {
+      await pushLanState({ history: {} });
+      return;
+    }
+    if (HAS_FIREBASE) return db.ref("karaoke/history").remove().catch(() => {});
+  }
+
+  async function setProgress(prog, opts = {}) {
     cache.progress = prog || null;
     emit("karaoke/progress", cache.progress);
     const now = Date.now();
-    if (prog && now - lastProgressPushTs < PROGRESS_PUSH_MIN_MS) return;
+    if (prog && !(opts && opts.force) && now - lastProgressPushTs < PROGRESS_PUSH_MIN_MS) return;
     lastProgressPushTs = now;
     if (manualMode === "lan") {
       if (lanReachable && now >= lanCooldownUntil) {
@@ -595,20 +915,35 @@ const KaraokeSync = (function () {
   async function sendCommand(action, value = null) {
     const cmd = { action, value, ts: Date.now() };
     lastCmdTs = cmd.ts;
+    acceptCmd(cmd); // marca el comando propio para ignorar su eco
     cache.command = cmd;
     emit("karaoke/command", cmd);
     if (manualMode === "lan") {
-      if (!lanReachable || Date.now() < lanCooldownUntil) return;
+      if (!lanReachable || Date.now() < lanCooldownUntil) {
+        const ok = await checkLanHealth(true);
+        if (!ok) return false;
+      }
       try {
-        await fetch(`${LAN_SERVER_URL}/api/command`, {
+        const res = await fetch(`${LAN_SERVER_URL}/api/command`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(cmd)
         });
-      } catch (e) {}
-      return;
+        return Boolean(res && res.ok);
+      } catch (e) {
+        lanReachable = false;
+        lanCooldownUntil = Date.now() + LAN_FAILURE_COOLDOWN_MS;
+        emitStatusIfChanged();
+        return false;
+      }
     }
     if (HAS_FIREBASE) return db.ref("karaoke/command").set(cmd).catch(() => {});
+  }
+
+  async function sendAudioCommand(action) {
+    // En LAN viaja como un comando normal; en nube usa su propia ruta
+    if (manualMode === "lan") return sendCommand(action, null);
+    if (HAS_FIREBASE) return db.ref("karaoke/audioCommand").set({ action, ts: Date.now() }).catch(() => {});
   }
 
   async function fetchLocalCatalog(queryText = "") {
@@ -667,7 +1002,13 @@ const KaraokeSync = (function () {
     pushQueueItem,
     removeQueueItem,
     pushHistoryItem,
+    removeHistoryItem,
+    clearHistory,
+    sendAudioCommand,
     setProgress,
+    reloadAll,
+    refreshAppFiles,
+    sendRtc,
     setSetting,
     sendCommand,
     fetchLocalCatalog
@@ -680,14 +1021,34 @@ KaraokeSync.start();
 (function createParticles() {
   const container = document.getElementById("particlesContainer");
   if (!container) return;
+  const stars = ["✦", "✧"];
   for (let i = 0; i < 18; i++) {
     const p = document.createElement("div");
-    p.className = "particle";
+    p.className = "particle particle-star";
+    p.textContent = stars[i % 2];
+    p.style.fontSize = (9 + Math.random() * 8).toFixed(1) + "px";
     p.style.left = Math.random() * 100 + "%";
     p.style.animationDelay = Math.random() * 12 + "s";
     p.style.animationDuration = (9 + Math.random() * 9) + "s";
     container.appendChild(p);
   }
+})();
+
+// App instalada (celular/tablet): al abrirla cada dispositivo entra a su vista
+//  - celular → Admin, tablet → Tablet. Se puede forzar con localStorage "karaoke_default_view" (admin|guest|tv|teleprompter)
+//  - solo una vez por apertura, para que el botón "Inicio" siga funcionando
+(function launchDefaultView() {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("modo") || q.get("lan")) return;
+    const standalone = (window.matchMedia && (matchMedia("(display-mode: standalone)").matches ||
+      matchMedia("(display-mode: fullscreen)").matches)) || window.navigator.standalone === true;
+    if (!standalone || sessionStorage.getItem("karaoke_launch_done")) return;
+    sessionStorage.setItem("karaoke_launch_done", "1");
+    let view = localStorage.getItem("karaoke_default_view");
+    if (!view) view = Math.min(screen.width, screen.height) < 600 ? "admin" : "guest";
+    if (view && view !== "guest") window.location.replace(`${window.location.pathname}?modo=${view}`);
+  } catch (e) {}
 })();
 
 const urlParams = new URLSearchParams(window.location.search);
@@ -731,3 +1092,30 @@ window.addEventListener("popstate", () => {
 window.addEventListener("DOMContentLoaded", () => {
   setAppModeView(APP_MODE, false);
 });
+
+// ---- Íconos SVG (sprite en index.html) y estado vacío de la cola ----
+function icon(id) {
+  return `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+}
+function emptyQueueHtml() {
+  return `<div class="queue-empty"><span class="queue-empty-ic">${icon("notes-leaf")}</span><strong>La fila está vacía</strong><small>¡Sé el primero en anotarte!</small></div>`;
+}
+window.icon = icon;
+window.emptyQueueHtml = emptyQueueHtml;
+
+// ---- Animación liquid glass al presionar botones ----
+(function bindLiquidPress() {
+  const SEL = ".btn-primary,.btn-secondary,.btn-outline,.btn-danger,.tab-btn,.fs-btn,.view-menu-toggle,.view-menu-items a";
+  document.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest ? e.target.closest(SEL) : null;
+    if (!el || el.disabled) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--px", ((e.clientX - r.left) / Math.max(r.width, 1)) * 100 + "%");
+    el.style.setProperty("--py", ((e.clientY - r.top) / Math.max(r.height, 1)) * 100 + "%");
+    el.classList.remove("lg-press");
+    void el.offsetWidth;
+    el.classList.add("lg-press");
+    clearTimeout(el._lgT);
+    el._lgT = setTimeout(() => el.classList.remove("lg-press"), 700);
+  }, { passive: true });
+})();
