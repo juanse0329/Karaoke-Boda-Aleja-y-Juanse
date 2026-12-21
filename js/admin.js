@@ -366,7 +366,11 @@ function stopAndGoToNextTurn() { sendCommand("stopNext", null); }
 const pushVolume = throttleTrailing((num) => sendCommand("volume", num), 150);
 function setVolume(val) { document.getElementById("admin-volume-val").innerText = val + "%"; pushVolume(Number(val)); }
 function toggleMute() { isMuted = !isMuted; document.getElementById("btn-mute").innerHTML = icon(isMuted ? "mute" : "volume"); sendCommand("mute", isMuted); }
-function cancelCurrentAndIdle() { KaraokeSync.setCurrent(null); KaraokeSync.setProgress(null); sendCommand("idle"); }
+function cancelCurrentAndIdle() {
+  // La canción cancelada también queda en el historial (así se puede volver a ponerla en la cola)
+  if (adminLatestCurrent) KaraokeSync.pushHistoryItem(adminLatestCurrent);
+  KaraokeSync.setCurrent(null); KaraokeSync.setProgress(null); sendCommand("idle");
+}
 function removeFromQueue(id) { KaraokeSync.removeQueueItem(id); }
 
 function moveQueueItem(id, direction) {
