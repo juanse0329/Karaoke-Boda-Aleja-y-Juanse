@@ -163,6 +163,7 @@ function goToSearchView() {
   resetInactivityTimer();
   if (window.updateFullscreenButtons) window.updateFullscreenButtons();
   refreshLocalCatalogInBackground();
+  loadYtCatalog();
 }
 
 function goToHomeView() {
@@ -386,6 +387,160 @@ function filterLocalCatalog(catalog, qNorm, tokens) {
     }));
 }
 
+// ---------------------------------------------------------------------------
+// Búsqueda: primero lo que no gasta cuota (librería del PC, catálogo de YouTube armado
+// con tools/armar-catalogo.mjs y búsquedas ya hechas). La API de YouTube (100 búsquedas
+// al día) solo se usa si no hay nada local, o si el invitado toca "Buscar en YouTube".
+// ---------------------------------------------------------------------------
+const YT_CATALOG_URL = "catalogo-youtube.json";
+const YT_CACHE_KEY = "karaoke_yt_search_cache_v1";
+const YT_CACHE_MAX = 500;            // búsquedas guardadas por dispositivo
+const YT_CACHE_TTL_MS = 30 * 24 * 3600 * 1000;
+const MAX_RESULTS_PER_SOURCE = 8;
+
+let ytCatalog = [];                  // [{ v, t, c }]
+let ytCatalogPromise = null;
+
+function loadYtCatalog() {
+  if (ytCatalog.length) return Promise.resolve(ytCatalog);
+  if (ytCatalogPromise) return ytCatalogPromise;
+  ytCatalogPromise = fetch(YT_CATALOG_URL, { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : { videos: [] }))
+    .then((data) => {
+      const list = Array.isArray(data) ? data : (Array.isArray(data.videos) ? data.videos : []);
+      const normFn = window.normalizeMediaText;
+      ytCatalog = list
+        .filter((x) => x && x.v && x.t)
+        .map((x) => ({ v: x.v, t: x.t, c: x.c || "", n: normFn(`${x.t} ${x.c || ""}`) }));
+      return ytCatalog;
+    })
+    .catch(() => ytCatalog)
+    .finally(() => { ytCatalogPromise = null; });
+  return ytCatalogPromise;
+}
+
+// ---- Caché de búsquedas de YouTube (por dispositivo + compartido en Firebase) ----
+function readYtCache() {
+  try {
+    const raw = localStorage.getItem(YT_CACHE_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === "object" ? obj : {};
+  } catch (e) { return {}; }
+}
+
+function writeYtCache(obj) {
+  const keys = Object.keys(obj);
+  if (keys.length > YT_CACHE_MAX) {
+    keys.sort((a, b) => (obj[a].ts || 0) - (obj[b].ts || 0))
+      .slice(0, keys.length - YT_CACHE_MAX)
+      .forEach((k) => delete obj[k]);
+  }
+  try { localStorage.setItem(YT_CACHE_KEY, JSON.stringify(obj)); } catch (e) {}
+}
+
+function ytCacheKey(qNorm) {
+  // Firebase no acepta . # $ [ ] / en las llaves
+  return qNorm.replace(/[.#$\[\]\/]/g, "_").slice(0, 100);
+}
+
+function hasSharedCache() {
+  return typeof HAS_FIREBASE !== "undefined" && HAS_FIREBASE &&
+    typeof db !== "undefined" && KaraokeSync.getStatus().manualMode !== "lan";
+}
+
+async function getCachedYt(qNorm) {
+  const key = ytCacheKey(qNorm);
+  const local = readYtCache()[key];
+  if (local && Date.now() - (local.ts || 0) < YT_CACHE_TTL_MS) return local.items;
+  if (!hasSharedCache()) return null;
+  try {
+    const snap = await Promise.race([
+      db.ref(`karaoke/ytCache/${key}`).once("value"),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 1500))
+    ]);
+    const val = snap && snap.val();
+    if (val && Array.isArray(val.items) && Date.now() - (val.ts || 0) < YT_CACHE_TTL_MS) {
+      const all = readYtCache();
+      all[key] = val;
+      writeYtCache(all);
+      return val.items;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function saveCachedYt(qNorm, items) {
+  const key = ytCacheKey(qNorm);
+  const entry = { ts: Date.now(), items };
+  const all = readYtCache();
+  all[key] = entry;
+  writeYtCache(all);
+  if (hasSharedCache()) db.ref(`karaoke/ytCache/${key}`).set(entry).catch(() => {});
+}
+
+// Todo lo que ya salió en búsquedas anteriores también se puede encontrar sin gastar cuota
+function cachedYtPool() {
+  const pool = [];
+  Object.values(readYtCache()).forEach((e) => (e.items || []).forEach((x) => pool.push(x)));
+  return pool;
+}
+
+function toYtResult(x) {
+  return {
+    videoId: x.v,
+    title: x.t,
+    thumb: `https://i.ytimg.com/vi/${x.v}/mqdefault.jpg`,
+    channelTitle: x.c || "",
+    source: "youtube"
+  };
+}
+
+function matchYtLocal(qNorm, tokens, excludeIds) {
+  const normFn = window.normalizeMediaText;
+  const seen = new Set(excludeIds);
+  const exact = [];
+  const loose = [];
+  const consider = (x) => {
+    if (!x || !x.v || seen.has(x.v) || isSongBlocked(x.v, x.c)) return;
+    const hay = x.n || normFn(`${x.t} ${x.c || ""}`);
+    if (hay.includes(qNorm)) { seen.add(x.v); exact.push(x); }
+    else if (tokens.every((tok) => hay.includes(tok))) { seen.add(x.v); loose.push(x); }
+  };
+  cachedYtPool().forEach(consider);
+  ytCatalog.forEach(consider);
+  return [...exact, ...loose].slice(0, MAX_RESULTS_PER_SOURCE).map(toYtResult);
+}
+
+async function fetchYtApi(q) {
+  const query = encodeURIComponent(q + " karaoke");
+  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q=${query}&key=${YOUTUBE_API_KEY}`;
+  const res = await fetch(url);
+  const json = await res.json();
+  if (json && json.error) throw new Error((json.error && json.error.message) || "Error de YouTube");
+  return (json.items || [])
+    .filter((it) => it && it.id && it.id.videoId)
+    .map((it) => ({
+      v: it.id.videoId,
+      t: decodeHtmlEntities(it.snippet.title || ""),
+      c: decodeHtmlEntities(it.snippet.channelTitle || "")
+    }));
+}
+
+function appendYoutubeButton(resultsDiv, q) {
+  if (!resultsDiv) return;
+  const wrap = document.createElement("div");
+  wrap.className = "yt-more";
+  wrap.style.cssText = "text-align:center;padding:14px 0 4px;";
+  wrap.innerHTML = `<p class="guest-text-large" style="margin:0 0 8px;">¿No está tu canción?</p>
+    <button type="button" class="btn-outline btn-lg-guest">${icon("globe")}Buscar en YouTube</button>`;
+  wrap.querySelector("button").addEventListener("click", () => searchOnYoutube(q));
+  resultsDiv.appendChild(wrap);
+}
+
+// Estado de la última búsqueda (para el botón "Buscar en YouTube")
+let lastLocalMatches = [];
+let lastCatalogMatches = [];
+
 async function searchYouTube() {
   bindBlockedListsSync();
 
@@ -403,7 +558,7 @@ async function searchYouTube() {
   const tokens = qNorm.split(" ").filter(Boolean);
 
   if (resultsDiv) {
-    resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en librería local...</p>";
+    resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando...</p>";
   }
 
   let catalog = localCatalogCache;
@@ -413,7 +568,7 @@ async function searchYouTube() {
     refreshLocalCatalogInBackground();
   }
 
-  const localMatches = filterLocalCatalog(catalog, qNorm, tokens).slice(0, 8);
+  const localMatches = filterLocalCatalog(catalog, qNorm, tokens).slice(0, MAX_RESULTS_PER_SOURCE);
 
   if (status.soloLocalManual || !status.wanOnline) {
     if (localMatches.length > 0) {
@@ -426,56 +581,66 @@ async function searchYouTube() {
     return;
   }
 
-  let ytMatches = [];
-  try {
-    const query = encodeURIComponent(q + " karaoke");
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q=${query}&key=${YOUTUBE_API_KEY}`;
-    const res = await fetch(url);
-    const json = await res.json();
-    if (json && json.error) {
-      throw new Error((json.error && json.error.message) || "Error de YouTube");
-    }
+  await loadYtCatalog();
+  const catalogMatches = matchYtLocal(qNorm, tokens, []);
+  lastLocalMatches = localMatches;
+  lastCatalogMatches = catalogMatches;
 
-    if (Array.isArray(json.items) && json.items.length) {
-      const seenKeys = new Set(
-        localMatches.map((m) => normFn(`${m.artist || ""} ${m.title || ""}`))
-      );
-      ytMatches = json.items
-        .filter((item) => {
-          const vid = item?.id?.videoId;
-          const channel = item?.snippet?.channelTitle || "";
-          if (!vid || isSongBlocked(vid, channel)) return false;
-          const titleNorm = normFn(item?.snippet?.title || "");
-          return !seenKeys.has(titleNorm);
-        })
-        .slice(0, 8)
-        .map((item) => ({
-          videoId: item.id.videoId,
-          title: decodeHtmlEntities(item.snippet.title || ""),
-          thumb: (item.snippet.thumbnails.high || item.snippet.thumbnails.medium || item.snippet.thumbnails.default).url,
-          channelTitle: decodeHtmlEntities(item.snippet.channelTitle || ""),
-          source: "youtube"
-        }));
-    }
-  } catch (err) {
-    if (localMatches.length > 0) {
-      renderSearchResults(resultsDiv, localMatches);
-      return;
-    }
-    if (resultsDiv) {
-      resultsDiv.innerHTML = "<p class='guest-text-large' style='color:#6E5648;'>Error buscando en YouTube (conexión o cuota de la API). Prueba con la librería local.</p>";
-    }
+  // Hay algo sin gastar cuota: se muestra, con la opción de ir a YouTube
+  if (localMatches.length || catalogMatches.length) {
+    renderSearchResults(resultsDiv, [...localMatches, ...catalogMatches]);
+    appendYoutubeButton(resultsDiv, q);
     return;
   }
 
-  const combined = [...localMatches, ...ytMatches];
+  // No hay nada local: se busca en YouTube automáticamente (para quien no ve el botón)
+  await searchOnYoutube(q);
+}
+
+async function searchOnYoutube(q) {
+  const resultsDiv = document.getElementById("search-results");
+  const normFn = window.normalizeMediaText || ((s) => String(s || "").toLowerCase().trim());
+  const qNorm = normFn(q);
+  const localMatches = lastLocalMatches;
+  const shownIds = new Set(lastCatalogMatches.map((m) => m.videoId));
+
+  resultsDiv?.querySelector(".yt-more")?.remove();
+  if (resultsDiv && !resultsDiv.children.length) {
+    resultsDiv.innerHTML = "<p class='guest-text-large' style='padding:12px 0;'>Buscando en YouTube...</p>";
+  }
+
+  let items = await getCachedYt(qNorm);
+  if (!items) {
+    try {
+      items = await fetchYtApi(q);
+      saveCachedYt(qNorm, items);
+    } catch (err) {
+      if (localMatches.length || lastCatalogMatches.length) {
+        renderSearchResults(resultsDiv, [...localMatches, ...lastCatalogMatches]);
+        resultsDiv?.insertAdjacentHTML("beforeend",
+          "<p class='guest-text-large' style='color:#6E5648;text-align:center;'>YouTube no respondió (conexión o límite diario). Elige una de estas.</p>");
+        return;
+      }
+      if (resultsDiv) {
+        resultsDiv.innerHTML = "<p class='guest-text-large' style='color:#6E5648;'>Error buscando en YouTube (conexión o límite diario de búsquedas). Prueba con otro nombre.</p>";
+      }
+      return;
+    }
+  }
+
+  const seenKeys = new Set(localMatches.map((m) => normFn(`${m.artist || ""} ${m.title || ""}`)));
+  const ytMatches = items
+    .filter((x) => !shownIds.has(x.v) && !isSongBlocked(x.v, x.c) && !seenKeys.has(normFn(x.t)))
+    .slice(0, MAX_RESULTS_PER_SOURCE)
+    .map(toYtResult);
+
+  const combined = [...localMatches, ...lastCatalogMatches, ...ytMatches];
   if (!combined.length) {
     if (resultsDiv) {
       resultsDiv.innerHTML = "<p class='guest-text-large'>No se encontraron resultados. Intenta con otro término.</p>";
     }
     return;
   }
-
   renderSearchResults(resultsDiv, combined);
 }
 

@@ -1,0 +1,6 @@
+{
+  "_nota": "Agrega canales con su @ (sale en la URL: youtube.com/@NombreDelCanal) o listas con playlistId (lo que va después de list= en la URL). max = cuántos videos tomar como máximo de esa fuente.",
+  "fuentes": [
+    { "handle": "@singkingkaraoke", "max": 2000 }
+  ]
+}

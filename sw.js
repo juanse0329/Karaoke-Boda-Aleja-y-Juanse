@@ -1,4 +1,4 @@
-const CACHE_NAME = "karaoke-aj-v14";
+const CACHE_NAME = "karaoke-aj-v15";
 
 // Imágenes y fuente locales: se guardan al instalar para que la pantalla se vea bien aunque falle el internet
 const PRECACHE = [
@@ -48,10 +48,18 @@ self.addEventListener("fetch", (event) => {
     event.request.mode === "navigate" ||
     url.pathname.endsWith(".js") ||
     url.pathname.endsWith(".css") ||
-    url.pathname.endsWith(".html")
+    url.pathname.endsWith(".html") ||
+    url.pathname.endsWith(".json")
   ) {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match(event.request))
+      fetch(event.request).then((res) => {
+        // El catálogo se guarda para poder buscar aunque se caiga el internet
+        if (res && res.ok && url.pathname.endsWith(".json")) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(event.request))
     );
     return;
   }
