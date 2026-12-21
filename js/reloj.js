@@ -17,6 +17,9 @@ let watchQueue = {};       // cola (karaoke/queue)
 let watchProgress = null;  // progreso del video (karaoke/progress)
 let watchTvScreen = "";    // pantalla de la TV: idle, next, player, congrats
 let watchLastActionTs = 0;
+let watchSelfPausing = false; // true mientras somos nosotros quienes pausamos el audio silencioso
+let watchFocusLost = false;
+let watchOptimisticUntil = 0; // tras un toque, se ignoran unos segundos los reportes atrasados de la TV   // otra app (WhatsApp, YouTube…) se quedó con el control de música
 
 // Crea en memoria un archivo WAV de 10 segundos en silencio (no hay que guardar ningún archivo)
 function buildSilentWavUrl(seconds = 10) {
@@ -85,9 +88,33 @@ function updateWatchDisplay() {
         { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }
       ]
     });
-    // Pista para el reloj: muestra "play" cuando hay algo por lanzar o está en pausa
-    navigator.mediaSession.playbackState = stage === "player" && !watchIsPaused() ? "playing" : "paused";
+    const tvPaused = stage === "player" && watchIsPaused();
+    navigator.mediaSession.playbackState = tvPaused ? "paused" : "playing";
   } catch (e) {}
+  syncWatchAudio();
+}
+
+// El ícono de play/pausa del reloj sigue al audio silencioso del celular (no a lo que le digamos).
+// Por eso el audio se pausa cuando el video de la TV está en pausa y suena el resto del tiempo.
+// En "llamando" y "espera" se deja sonando para que Android no congele la app en segundo plano.
+function syncWatchAudio() {
+  if (!watchAudioEl || !watchControlOn || watchFocusLost) return;
+  const shouldPause = watchStage() === "player" && watchIsPaused();
+  if (shouldPause && !watchAudioEl.paused) {
+    watchSelfPausing = true;
+    watchAudioEl.pause();
+  } else if (!shouldPause && watchAudioEl.paused) {
+    watchAudioEl.play().catch(() => {});
+  }
+}
+
+// Si otra app se quedó con la música, el primer toque en el reloj solo recupera el control
+function watchRecoverFocus() {
+  if (!watchFocusLost || !watchAudioEl) return false;
+  watchFocusLost = false;
+  watchAudioEl.play().catch(() => {});
+  updateWatchDisplay();
+  return true;
 }
 
 // El reloj a veces envía el mismo toque dos veces seguidas: se ignora el repetido
@@ -101,11 +128,13 @@ function watchDebounced() {
 // Botón grande del reloj (play o pausa): hace lo más lógico según la pantalla de la TV
 function watchMainButton() {
   if (watchDebounced()) return;
+  if (watchRecoverFocus()) return;
   const stage = watchStage();
   if (stage === "player") {
     // La TV decide si pausa o reanuda; aquí solo se adelanta lo que muestra el reloj
     sendCommand("toggle");
     watchProgress = { ...(watchProgress || {}), playerState: watchIsPaused() ? 1 : 2 };
+    watchOptimisticUntil = Date.now() + 2500;
     updateWatchDisplay();
   }
   else if (stage === "congrats") return; // la TV ya está pasando al siguiente sola
@@ -114,6 +143,7 @@ function watchMainButton() {
 
 function watchNextButton() {
   if (watchDebounced()) return;
+  if (watchRecoverFocus()) return;
   const stage = watchStage();
   if (stage === "player") stopAndGoToNextTurn(); // aplauso y llama al siguiente
   else if (stage === "next") playNext();          // la persona llamada no apareció: llama al siguiente
@@ -122,6 +152,7 @@ function watchNextButton() {
 
 function watchPrevButton() {
   if (watchDebounced()) return;
+  if (watchRecoverFocus()) return;
   playPrevious();
 }
 
@@ -143,7 +174,12 @@ function bindWatchListeners() {
   KaraokeSync.on("karaoke/queue", (snap) => { watchQueue = snap.val() || {}; updateWatchDisplay(); });
   KaraokeSync.on("karaoke/progress", (snap) => {
     const prevState = watchProgress && watchProgress.playerState;
-    watchProgress = snap.val() || null;
+    const incoming = snap.val() || null;
+    // Justo después de un toque en el reloj, la TV puede reportar todavía el estado anterior
+    if (incoming && watchProgress && Date.now() < watchOptimisticUntil) {
+      incoming.playerState = watchProgress.playerState;
+    }
+    watchProgress = incoming;
     // el progreso llega cada segundo: solo se redibuja si cambió entre sonando y pausa
     if ((watchProgress && watchProgress.playerState) !== prevState) updateWatchDisplay();
   });
@@ -172,6 +208,11 @@ async function toggleWatchControl() {
   if (!watchAudioEl) {
     watchAudioEl = new Audio(buildSilentWavUrl());
     watchAudioEl.loop = true;
+    // Una pausa que no hicimos nosotros = otra app tomó el audio del celular
+    watchAudioEl.addEventListener("pause", () => {
+      if (watchSelfPausing) { watchSelfPausing = false; return; }
+      if (watchControlOn) watchFocusLost = true;
+    });
     watchAudioEl.volume = 1; // es silencio; si estuviera en 0 el celular no mostraría los controles
   }
   try {
@@ -181,6 +222,7 @@ async function toggleWatchControl() {
     return;
   }
   watchControlOn = true;
+  watchFocusLost = false;
   bindWatchListeners();
   bindWatchHandlers();
   updateWatchDisplay();

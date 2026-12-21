@@ -64,7 +64,7 @@ El botón **Control desde el reloj** hace que el admin aparezca como un reproduc
 | Cantando | Canción · quién canta · quién sigue | Pausa o reanuda | Aplauso y siguiente turno | Canción anterior |
 | Aplausos | 👏 Aplausos para nombre | — | — | Canción anterior |
 
-Para que funcione: Chrome en Android, tocar el botón una vez al abrir el admin y no cerrar la app (puede quedar en segundo plano). Si el celular cierra Chrome para ahorrar batería, quita el ahorro de batería para Chrome. Los botones de volumen del reloj cambian el volumen del celular, no el de la TV.
+Para que funcione: Chrome en Android, tocar el botón una vez al abrir el admin y no cerrar la app (puede quedar en segundo plano). Si el celular cierra Chrome para ahorrar batería, quita el ahorro de batería para Chrome. Los botones de volumen del reloj cambian el volumen del celular, no el de la TV. Si otra app del celular pone audio (un audio de WhatsApp, un video), el reloj pasa a controlar esa app: el primer toque en el reloj solo recupera el control del karaoke y los siguientes ya funcionan normal.
 
 ### Conexión
 
