@@ -320,6 +320,11 @@ function switchGuestTab(tab) {
 
 let currentSearchResults = [];
 
+// Mensaje de búsqueda sin resultados, con Haru tapándose los ojos
+function noResultsHtml(message) {
+  return `<div class="no-results"><img src="Ilustraciones/Haru Tapandose.webp" alt=""><p class="guest-text-large">${message}</p></div>`;
+}
+
 function renderSearchResults(resultsDiv, items) {
   if (!resultsDiv) return;
   currentSearchResults = items.map((item, idx) => {
@@ -575,7 +580,7 @@ async function searchYouTube() {
       renderSearchResults(resultsDiv, localMatches);
     } else if (resultsDiv) {
       resultsDiv.innerHTML = catalog.length
-        ? `<p class='guest-text-large'>No hay coincidencias locales para "${escapeHtml(q)}".</p>`
+        ? noResultsHtml(`No hay coincidencias locales para "${escapeHtml(q)}".`)
         : "<p class='guest-text-large'>Sin conexión a internet y sin catálogo local disponible.</p>";
     }
     return;
@@ -637,7 +642,7 @@ async function searchOnYoutube(q) {
   const combined = [...localMatches, ...lastCatalogMatches, ...ytMatches];
   if (!combined.length) {
     if (resultsDiv) {
-      resultsDiv.innerHTML = "<p class='guest-text-large'>No se encontraron resultados. Intenta con otro término.</p>";
+      resultsDiv.innerHTML = noResultsHtml("No se encontraron resultados. Intenta con otro término.");
     }
     return;
   }

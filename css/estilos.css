@@ -1811,3 +1811,40 @@ body:has(#view-teleprompter.tp-playing) .watercolor-bottom-left {
 @media (max-width: 700px) {
   .side-chibi-thinking { display: none; }
 }
+
+/* ---------- Haru entre Aleja y Juanse ----------
+   --ch es la altura de Aleja y Juanse; Haru se calcula a partir de ella para guardar la proporción.
+   Los márgenes negativos aprovechan el espacio transparente de las otras ilustraciones. */
+.tv-chibi-pair { --ch: clamp(190px, 38vh, 520px); gap: 0; }
+.tablet-chibi-pair { --ch: clamp(210px, 32vh, 360px); gap: 0; }
+@media (min-width: 1400px) {
+  .tv-chibi-pair { --ch: clamp(360px, 44vh, 540px); }
+}
+.tv-chibi-pair img.haru,
+.tablet-chibi-pair img.haru {
+  flex: none;
+  width: auto;
+  height: calc(var(--ch) * 0.504);
+}
+.tv-chibi-pair img.haru-dos-patas { height: calc(var(--ch) * 0.6); }
+.haru-aullando { margin: 0 calc(var(--ch) * -0.23) 0 calc(var(--ch) * -0.19); }
+.haru-pensando { margin: 0 calc(var(--ch) * -0.06) 0 calc(var(--ch) * -0.27); }
+.haru-dos-patas { margin: 0 calc(var(--ch) * -0.26) 0 calc(var(--ch) * -0.11); }
+.haru-sentada { margin: 0 calc(var(--ch) * -0.24) 0 calc(var(--ch) * -0.19); }
+img[src*="Ilustraciones/Haru"] { background-size: 96% 15%; background-position: 50% 100%; }
+img[src*="Ilustraciones/Haru Dos"] { background-size: 72% 12%; background-position: 48% 100%; }
+
+.header-haru { margin-left: auto; flex: none; }
+
+.no-results { text-align: center; padding: 14px 0 6px; }
+.no-results img { display: block; width: min(250px, 62%); height: auto; margin: 0 auto 12px; }
+
+/* Celular: el trío cabe en el ancho y el título del Admin queda en una línea */
+@media (max-width: 640px) {
+  .tablet-chibi-pair { --ch: min(clamp(210px, 32vh, 360px), 46vw); }
+  .tablet-chibi-pair img { height: var(--ch); }
+  #view-admin .guest-header { gap: 8px; }
+  #view-admin .guest-header .title-script { font-size: clamp(1.9rem, 9.5vw, 2.6rem); white-space: nowrap; }
+  #view-admin .header-sub { font-size: 0.66rem; letter-spacing: 0.1em; }
+  #view-admin .header-haru { width: 58px; height: 58px; }
+}
