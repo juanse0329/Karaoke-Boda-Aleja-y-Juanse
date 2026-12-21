@@ -1,4 +1,5 @@
 let tvPlayer;
+let tvCcOffFor = null; // video al que ya se le apagaron los subtítulos (una vez por video)
 let tvUnlocked = false;
 let isTransitioning = false;
 let waitingForManualPlay = false;
@@ -120,14 +121,25 @@ function ensureTvPlayer(onReadyCallback) {
   tvPlayer = new YT.Player("tv-player", {
     height: "100%",
     width: "100%",
-    playerVars: { autoplay: 1, controls: 1, rel: 0, playsinline: 1, origin: window.location.origin },
+    playerVars: { autoplay: 1, controls: 1, rel: 0, cc_load_policy: 0, playsinline: 1, origin: window.location.origin },
     events: {
       onReady: () => {
         if (typeof onReadyCallback === "function") onReadyCallback();
       },
       onStateChange: (ev) => {
         if (activeSourceType !== "youtube") return;
-        if (ev.data === 1) syncTvWaitMusic(false);
+        if (ev.data === 1) {
+          syncTvWaitMusic(false);
+          // subtítulos apagados por defecto (se pueden activar con el botón CC del reproductor)
+          try {
+            const vid = tvPlayer.getVideoData && tvPlayer.getVideoData().video_id;
+            if (vid && vid !== tvCcOffFor) {
+              tvCcOffFor = vid;
+              tvPlayer.unloadModule("captions");
+              tvPlayer.unloadModule("cc");
+            }
+          } catch (e) {}
+        }
         if (ev.data === 1 || ev.data === 2) pushTvProgressNow();
         if (ev.data === 0) handleSongEnded();
       },

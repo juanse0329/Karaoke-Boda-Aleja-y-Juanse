@@ -54,7 +54,7 @@ function ensureTpYt() {
     width: "100%",
     playerVars: {
       autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, modestbranding: 1,
-      iv_load_policy: 3, playsinline: 1, mute: 1, origin: window.location.origin
+      iv_load_policy: 3, cc_load_policy: 0, playsinline: 1, mute: 1, origin: window.location.origin
     },
     events: {
       onReady: () => {
@@ -65,6 +65,10 @@ function ensureTpYt() {
         if (iframe) iframe.setAttribute("tabindex", "-1");
         tpMirrorKey = null; // fuerza a cargar el video actual
         renderTpMirror();
+      },
+      onStateChange: (ev) => {
+        // sin subtítulos automáticos (el espejo no tiene controles para quitarlos)
+        if (ev.data === 1) { try { tpYt.unloadModule("captions"); tpYt.unloadModule("cc"); } catch (e) {} }
       },
       onError: () => { /* el espejo nunca decide nada: manda la TV */ }
     }
