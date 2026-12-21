@@ -1806,3 +1806,8 @@ body:has(#view-teleprompter.tp-playing) .watercolor-bottom-left {
 @media (max-width: 640px) {
   #guest-main-block.search-idle { margin-top: clamp(8px, 2vh, 20px); }
 }
+
+/* Celular: los muñequitos laterales de fondo se asoman entre los bloques; se ocultan */
+@media (max-width: 700px) {
+  .side-chibi-thinking { display: none; }
+}
