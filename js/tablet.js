@@ -304,7 +304,9 @@ function renderSearchResults(resultsDiv, items) {
     const thumb = item.thumb || "icons/icon-192.png";
     const channel = item.channelTitle || (source === "local" ? "Librería Local PC" : "");
     const localUrl = String(item.localUrl || item.url || "").replace(/^http:\/\//i, "https://");
-    const localFullLabel = artist && rawTitle.toLowerCase() !== artist.toLowerCase()
+    const rawLow = rawTitle.toLowerCase();
+    const artistLow = artist.toLowerCase();
+    const localFullLabel = artist && rawLow !== artistLow && !rawLow.includes(artistLow)
       ? `${rawTitle} - ${artist}`
       : rawTitle;
     return {
@@ -320,14 +322,17 @@ function renderSearchResults(resultsDiv, items) {
   });
 
   resultsDiv.innerHTML = currentSearchResults.map((r, idx) => {
-    const metaLabel = r.source === "local"
-      ? `💻 Local PC${r.artist ? ` • ${escapeHtml(r.artist)}` : ""} • ${escapeHtml(r.channelTitle)}`
-      : `🌐 YouTube • ${escapeHtml(r.channelTitle)}`;
+    const isLocal = r.source === "local";
+    const tag = `<span class="src-tag">${icon(isLocal ? "laptop" : "globe")}${isLocal ? "Local PC" : "YouTube"}</span>`;
+    const sub = isLocal
+      ? (r.artist && !r.title.toLowerCase().includes(r.artist.toLowerCase()) ? r.artist : "")
+      : r.channelTitle;
+    const metaLabel = `${tag}${sub ? `<span class="result-sub">${escapeHtml(sub)}</span>` : ""}`;
     return `
       <div class="result-item">
         <img src="${escapeHtml(r.thumb)}" alt="" onerror="this.onerror=null;this.src='icons/icon-192.png';">
         <div class="result-info">
-          <div class="result-title">${escapeHtml(r.title)}</div>
+          <div class="result-title${isLocal ? " is-local" : ""}">${escapeHtml(r.title)}</div>
           <div class="result-meta">${metaLabel}</div>
         </div>
         <button type="button" class="btn-primary btn-large-action" onclick="selectSongByIndex(${idx})">Elegir</button>

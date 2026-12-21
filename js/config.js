@@ -266,6 +266,7 @@ const KaraokeSync = (function () {
     }
 
     sseConnecting = true;
+    connCmdBaselined = false;
     try {
       const es = new EventSource(`${LAN_SERVER_URL}/api/events`);
       sseSource = es;
@@ -313,12 +314,77 @@ const KaraokeSync = (function () {
     }
   }
 
+  // ---- Orden de conexión (modo + solo local) que viaja por el servidor LAN ----
+  // El admin la publica al cambiar de modo o de "solo local". Los dispositivos que están
+  // en LAN la reciben por SSE, aunque no tengan internet, y la aplican una sola vez (por ts).
+  let lastConnCmdTs = 0;
+  let connCmdBaselined = false; // el primer estado tras conectar solo fija la referencia
+
+  function applySoloLocalLocal(value) {
+    const v = Boolean(value);
+    if (v === soloLocalManual) return;
+    soloLocalManual = v;
+    cache.settings.soloLocal = v;
+    try { localStorage.setItem(SOLO_LOCAL_STORAGE_KEY, v ? "1" : "0"); } catch (e) {}
+    emit("karaoke/settings/soloLocal", soloLocalManual);
+    emitStatusIfChanged();
+  }
+
+  function handleConnCmd(cmd, fromSSE) {
+    if (!cmd || typeof cmd !== "object") return;
+    const ts = Number(cmd.ts) || 0;
+    if (!fromSSE) { // lectura inicial: solo se toma como referencia, no se ejecuta
+      if (ts > lastConnCmdTs) lastConnCmdTs = ts;
+      return;
+    }
+    if (ts <= lastConnCmdTs) return;
+    lastConnCmdTs = ts;
+    if (typeof cmd.soloLocal === "boolean") applySoloLocalLocal(cmd.soloLocal);
+    if ((cmd.mode === "cloud" || cmd.mode === "lan") && cmd.mode !== manualMode) {
+      setMode(cmd.mode, { fromRemote: true }).catch(() => {});
+    }
+  }
+
+  async function broadcastConnCmd() {
+    if (manualMode !== "lan") return false;
+    const cmd = { mode: manualMode, soloLocal: soloLocalManual, ts: Date.now() };
+    return broadcastConnCmdObj(cmd);
+  }
+
+  async function broadcastConnCmdObj(cmd) {
+    lastConnCmdTs = Math.max(lastConnCmdTs, cmd.ts);
+    // Envío directo (no pasa por la cola de pushLanState: debe salir ya, antes de cambiar de modo)
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
+    try {
+      const res = await fetch(`${LAN_SERVER_URL}/api/state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify({
+          settings: { connCmd: cmd },
+          transportMode: "lan",
+          soloLocal: soloLocalManual,
+          wanOnline
+        })
+      });
+      if (t) clearTimeout(t);
+      return res.ok;
+    } catch (e) {
+      if (t) clearTimeout(t);
+      return false;
+    }
+  }
+
   function applyLanSnapshot(state, fromSSE = false) {
     if (!state || typeof state !== "object") return;
 
+    const actOnConnCmd = fromSSE && connCmdBaselined;
+    connCmdBaselined = true;
     if (state.settings && typeof state.settings === "object") {
       Object.entries(state.settings).forEach(([k, v]) => {
         if (k === "soloLocal") return;
+        if (k === "connCmd") { handleConnCmd(v, actOnConnCmd); return; }
         if (cache.settings[k] !== v) {
           cache.settings[k] = v;
           emit(`karaoke/settings/${k}`, v);
@@ -524,6 +590,15 @@ const KaraokeSync = (function () {
   async function setMode(nextMode, opts = {}) {
     const mode = nextMode === "lan" ? "lan" : "cloud";
     const fromRemote = Boolean(opts && opts.fromRemote);
+    // Antes de salir de LAN, avisa por el servidor local a los dispositivos que no tienen internet
+    if (!fromRemote && manualMode === "lan" && mode === "cloud") {
+      try {
+        await Promise.race([
+          broadcastConnCmdObj({ mode: "cloud", soloLocal: soloLocalManual, ts: Date.now() }),
+          new Promise((r) => setTimeout(r, 2500))
+        ]);
+      } catch (e) {}
+    }
     manualMode = mode;
     try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch (e) {}
 
@@ -578,6 +653,7 @@ const KaraokeSync = (function () {
     }
     if (manualMode === "lan") {
       pushLanState({ settings: { soloLocal: soloLocalManual } }).catch(() => {});
+      broadcastConnCmd().catch(() => {});
     }
 
     emit("karaoke/settings/soloLocal", soloLocalManual);

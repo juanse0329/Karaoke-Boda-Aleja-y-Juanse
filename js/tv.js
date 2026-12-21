@@ -101,7 +101,7 @@ function initTvParticles() {
     p.className = "tv-particle";
     p.textContent = symbols[Math.floor(Math.random() * symbols.length)];
     p.style.left = `${Math.random() * 100}%`;
-    p.style.fontSize = `${14 + Math.random() * 20}px`;
+    p.style.fontSize = `${(1.8 + Math.random() * 2.6).toFixed(2)}vw`;
     p.style.animationDuration = `${9 + Math.random() * 10}s`;
     p.style.animationDelay = `${Math.random() * 8}s`;
     container.appendChild(p);

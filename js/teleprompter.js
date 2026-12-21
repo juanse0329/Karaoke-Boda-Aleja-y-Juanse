@@ -1,7 +1,122 @@
-// Teleprompter en modo espejo puro de TV: sin YT.Player propio ni salida de audio.
+// Teleprompter = espejo de la TV: reproductor propio SIN sonido y SIN controles,
+// que se sincroniza con el tiempo/estado que publica la TV (karaoke/progress).
 let tpInitialized = false;
 let tpLastSong = null;
 let tpLastProgress = null;
+
+// ---- Espejo de video (YouTube o video local) ----
+let tpYt = null;
+let tpYtReady = false;
+let tpYtCreating = false;
+let tpMirrorKey = null;
+let tpProgTs = null;
+let tpProgRecvAt = 0;
+const TP_DRIFT_MAX = 2.5; // segundos de diferencia tolerados antes de re-sincronizar
+
+function tpExpectedTime(prog) {
+  const base = Number(prog.currentTime) || 0;
+  if (prog.playerState !== 1) return base;
+  // currentTime llega redondeado hacia abajo (~0.5 s de error medio) y con ~1.5 s entre publicaciones
+  const dt = Math.max(0, (Date.now() - tpProgRecvAt) / 1000);
+  return base + 0.5 + Math.min(dt, 4);
+}
+
+function tpLocalEl() {
+  return document.getElementById("tp-local-video");
+}
+
+function ensureTpYt() {
+  if (tpYt || tpYtCreating) return;
+  if (typeof YT === "undefined" || typeof YT.Player !== "function") {
+    setTimeout(() => { if (tpMirrorKey) renderTpMirror(); }, 500);
+    return;
+  }
+  tpYtCreating = true;
+  tpYt = new YT.Player("tp-player", {
+    height: "100%",
+    width: "100%",
+    playerVars: {
+      autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, modestbranding: 1,
+      iv_load_policy: 3, playsinline: 1, mute: 1, origin: window.location.origin
+    },
+    events: {
+      onReady: () => {
+        tpYtReady = true;
+        tpYtCreating = false;
+        try { tpYt.mute(); } catch (e) {}
+        const iframe = document.getElementById("tp-player");
+        if (iframe) iframe.setAttribute("tabindex", "-1");
+        tpMirrorKey = null; // fuerza a cargar el video actual
+        renderTpMirror();
+      },
+      onError: () => { /* el espejo nunca decide nada: manda la TV */ }
+    }
+  });
+}
+
+function stopTpMirror() {
+  tpMirrorKey = null;
+  try { if (tpYtReady) tpYt.stopVideo(); } catch (e) {}
+  const v = tpLocalEl();
+  if (v) {
+    try { v.pause(); } catch (e) {}
+    if (v.getAttribute("src")) { v.removeAttribute("src"); v.load(); }
+  }
+}
+
+function syncTpMirror(cur, prog) {
+  const local = typeof isLocalSong === "function" && isLocalSong(cur);
+  const expected = tpExpectedTime(prog);
+  const wantPlay = prog.playerState === 1 || prog.playerState === 3;
+  const iframe = document.getElementById("tp-player");
+  const v = tpLocalEl();
+
+  if (local) {
+    const url = resolveSafeLocalUrl(cur);
+    const key = `local:${url}`;
+    iframe?.classList.add("hidden");
+    v?.classList.remove("hidden");
+    if (!v) return;
+    v.muted = true;
+    if (tpMirrorKey !== key) {
+      try { if (tpYtReady) tpYt.stopVideo(); } catch (e) {}
+      tpMirrorKey = key;
+      v.src = url;
+      v.addEventListener("loadedmetadata", () => {
+        try { v.currentTime = Math.max(0, expected); } catch (e) {}
+      }, { once: true });
+      v.load();
+      v.play().catch(() => {});
+      return;
+    }
+    if (Math.abs((v.currentTime || 0) - expected) > (wantPlay ? TP_DRIFT_MAX : 0.5) && v.readyState >= 1) {
+      try { v.currentTime = Math.max(0, expected); } catch (e) {}
+    }
+    if (wantPlay && v.paused) v.play().catch(() => {});
+    if (!wantPlay && !v.paused) v.pause();
+    return;
+  }
+
+  // YouTube
+  if (!cur.videoId) return;
+  v?.classList.add("hidden");
+  iframe?.classList.remove("hidden");
+  ensureTpYt();
+  if (!tpYtReady) return;
+  const key = `yt:${cur.videoId}`;
+  try { tpYt.mute(); } catch (e) {}
+  if (tpMirrorKey !== key) {
+    tpMirrorKey = key;
+    if (v && v.getAttribute("src")) { v.pause(); v.removeAttribute("src"); v.load(); }
+    tpYt.loadVideoById({ videoId: cur.videoId, startSeconds: Math.max(0, expected) });
+    return;
+  }
+  const t = typeof tpYt.getCurrentTime === "function" ? tpYt.getCurrentTime() : 0;
+  if (Math.abs(t - expected) > (wantPlay ? TP_DRIFT_MAX : 0.5)) tpYt.seekTo(Math.max(0, expected), true);
+  const st = typeof tpYt.getPlayerState === "function" ? tpYt.getPlayerState() : -1;
+  if (wantPlay && st !== 1 && st !== 3) tpYt.playVideo();
+  if (!wantPlay && st === 1) tpYt.pauseVideo();
+}
 
 function formatTpTime(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -25,6 +140,7 @@ function showTpScreen(screen) {
   } else {
     viewTp?.classList.remove("tp-playing", "tp-fullscreen-video");
     document.body.classList.remove("video-playing");
+    stopTpMirror();
     if (screen === "idle") document.getElementById("tp-idle")?.classList.remove("hidden");
     if (screen === "congrats") document.getElementById("tp-congrats")?.classList.remove("hidden");
     if (screen === "next") document.getElementById("tp-next-up")?.classList.remove("hidden");
@@ -84,6 +200,7 @@ function renderTpMirror() {
     }
 
     showTpScreen("live");
+    syncTpMirror(cur, prog);
     return;
   }
 
@@ -101,7 +218,19 @@ function initTeleprompter() {
     btnStart.dataset.bound = "true";
     btnStart.innerHTML = `${icon("fullscreen")}<span>Activar espejo en pantalla completa</span>`;
     btnStart.addEventListener("click", () => {
-      if (typeof enterFullscreen === "function") enterFullscreen();
+      if (typeof window.enterFullscreen === "function") window.enterFullscreen();
+      const hint = document.getElementById("tp-fs-hint");
+      setTimeout(() => {
+        const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        btnStart.classList.add("is-armed");
+        btnStart.innerHTML = `${icon("check")}<span>Espejo activo</span>`;
+        if (hint) {
+          hint.textContent = fs
+            ? "Pantalla completa activada. El espejo se mostrará cuando empiece la canción."
+            : "Este navegador no permite pantalla completa desde aquí (en iPhone/iPad usa Compartir → Añadir a pantalla de inicio). El espejo funciona igual.";
+          hint.classList.remove("hidden");
+        }
+      }, 350);
       renderTpMirror();
     });
   }
@@ -130,6 +259,8 @@ function initTeleprompter() {
 
   KaraokeSync.on("karaoke/progress", (snap) => {
     tpLastProgress = snap.val();
+    const ts = tpLastProgress && tpLastProgress.ts;
+    if (ts !== tpProgTs) { tpProgTs = ts; tpProgRecvAt = Date.now(); }
     renderTpMirror();
   });
 

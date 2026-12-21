@@ -95,8 +95,8 @@ body {
 .particle {
   position: absolute;
   bottom: -20px;
-  width: 8px;
-  height: 8px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: rgba(107, 116, 86, 0.38);
   animation: floatUp linear infinite;
@@ -1483,4 +1483,147 @@ body:has(#view-guest:not(.hidden)) #particlesContainer { display: none; }
 #view-admin .title-script {
   font-size: clamp(2.8rem, 4.6vw, 3.6rem);
   line-height: 1;
+}
+
+
+/* =====================================================================
+   AJUSTES RONDA 3
+   ===================================================================== */
+
+/* Cola vacía: ícono centrado dentro del círculo, texto debajo (sin superposición) */
+.queue-empty-ic {
+  flex: none;
+  position: relative;
+  line-height: 0;
+  background: radial-gradient(circle at 50% 35%, #fff, rgba(228, 231, 220, 0.95));
+}
+.queue-empty-ic .ic {
+  width: clamp(22px, 2vw, 32px);
+  height: clamp(22px, 2vw, 32px);
+  display: block;
+  vertical-align: 0;
+  margin: 0;
+  overflow: hidden;
+}
+.queue-empty strong,
+.queue-empty small { position: relative; z-index: 1; }
+
+/* Partículas de TV más grandes */
+.tv-particle { color: rgba(107, 116, 86, 0.42); line-height: 1; }
+
+/* "Karaoke" centrado entre el subtítulo de arriba y el texto de abajo */
+.karaoke-hero-tv {
+  margin-top: 0.16em !important;
+  margin-bottom: -0.12em !important;
+}
+
+/* Menú de vistas: se oculta en TV mientras suena un video y vuelve al terminar */
+.view-menu { transition: opacity 320ms ease, transform 320ms ease; }
+body:has(#view-tv.tv-playing) .view-menu {
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 320ms ease, transform 320ms ease, visibility 0s linear 320ms;
+}
+
+/* Teleprompter: espejo de video sin controles */
+#tp-player,
+#tp-local-video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  background: #000;
+}
+#tp-player iframe { pointer-events: none; }
+#tp-local-video { object-fit: contain; pointer-events: none; }
+#tp-mirror-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: transparent;
+  cursor: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#view-teleprompter:not(.tp-playing) #tp-player,
+#view-teleprompter:not(.tp-playing) #tp-local-video,
+#view-teleprompter:not(.tp-playing) #tp-mirror-shield { display: none !important; }
+#tp-local-video.hidden, #tp-player.hidden { display: none !important; }
+#tp-live { display: none !important; }
+
+/* Ramas de acuarela: durante la reproducción quedan detrás del video (TV y teleprompter) */
+body:has(#view-tv.tv-playing) .watercolor-top-right,
+body:has(#view-tv.tv-playing) .watercolor-bottom-left,
+body:has(#view-teleprompter.tp-playing) .watercolor-top-right,
+body:has(#view-teleprompter.tp-playing) .watercolor-bottom-left {
+  z-index: 1 !important;
+}
+
+
+/* ---------- Resultados de búsqueda: filas ordenadas ---------- */
+.result-item { align-items: center; }
+.result-info { min-width: 0; }
+.result-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.result-title.is-local { text-transform: capitalize; }
+.result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+}
+.src-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 600;
+  color: var(--olive-dark);
+  background: rgba(107, 116, 86, 0.12);
+  border: 1px solid rgba(107, 116, 86, 0.18);
+  white-space: nowrap;
+}
+.src-tag .ic { width: 1.05em; height: 1.05em; }
+.result-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  color: #6a6e62;
+}
+.result-item .btn-large-action { flex: none; min-width: 104px; }
+
+@media (max-width: 640px) {
+  .result-item {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    grid-template-areas: "img info" "img btn";
+    column-gap: 12px;
+    row-gap: 8px;
+    align-items: start;
+    padding: 14px 0;
+  }
+  .result-item img { grid-area: img; width: 104px; height: 74px; }
+  .result-info { grid-area: info; }
+  .result-item .btn-large-action {
+    grid-area: btn;
+    width: 100%;
+    min-width: 0;
+    padding: 9px 14px;
+    font-size: 0.95rem;
+  }
+  .guest-large-ui .result-title { font-size: 1rem; line-height: 1.28; margin-bottom: 0; }
+  .guest-large-ui .result-meta { font-size: 0.85rem; }
 }
