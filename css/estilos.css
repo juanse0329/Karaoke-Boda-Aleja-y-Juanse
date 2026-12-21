@@ -1960,4 +1960,4 @@ body:has(#view-teleprompter:not(.hidden)) .watercolor-bottom-left { display: non
 
 /* Tablet, pantalla principal: Aleja, Haru y Juanse repartidos a lo ancho.
    La separación crece con la pantalla y se reduce sola si no hay espacio. */
-.tablet-chibi-pair { gap: max(0px, min(9vw, (100vw - 48px - var(--ch) * 2.07) / 2)); }
+.tablet-chibi-pair { gap: max(0px, min(6vw, (100vw - 48px - var(--ch) * 2.07) / 2)); }
