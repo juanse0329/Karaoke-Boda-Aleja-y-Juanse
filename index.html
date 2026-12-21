@@ -487,6 +487,8 @@
       // La ventana ya ocupa toda la pantalla aunque no se haya pedido pantalla completa:
       // pasa en el PC cuando el lanzador .exe abre Chrome en modo kiosco o con --start-fullscreen
       function windowCoversScreen() {
+        // App instalada en Android que ya abrió en pantalla completa (manifest con display: fullscreen)
+        if (window.matchMedia && window.matchMedia("(display-mode: fullscreen)").matches) return true;
         const sw = window.screen?.width || 0;
         const sh = window.screen?.height || 0;
         return sw > 0 && sh > 0 && window.innerWidth >= sw - 2 && window.innerHeight >= sh - 2;
@@ -535,6 +537,16 @@
       document.getElementById("btn-tp-fullscreen")?.addEventListener("click", enterFullscreen);
 
       window.addEventListener("resize", updateFullscreenButtons);
+
+      // App instalada que por algún motivo abrió en ventana normal: el primer toque la pone en pantalla completa.
+      // (Android no deja entrar a pantalla completa sin un toque; por eso no puede ser 100% automático.)
+      const isInstalledApp = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+      if (isInstalledApp) {
+        document.addEventListener("pointerdown", function firstTouchFullscreen() {
+          document.removeEventListener("pointerdown", firstTouchFullscreen, true);
+          if (!isFullscreenActive()) enterFullscreen();
+        }, true);
+      }
 
       document.addEventListener("click", () => {
         if (isFullscreenActive() || keepAwakeRequested) {
