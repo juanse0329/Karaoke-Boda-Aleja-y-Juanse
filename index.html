@@ -57,7 +57,6 @@
     <div id="tv-player-container">
       <div id="tv-player"></div>
       <video id="tv-local-video" class="hidden" playsinline controls></video>
-      <div id="tv-fs-restore" class="hidden" role="status">Toca la pantalla para volver a pantalla completa</div>
       <div id="tv-watermark" class="hidden">A &amp; J</div>
 
       <!-- Pantalla de espera TV -->
@@ -73,7 +72,6 @@
         <div class="tv-idle-actions">
           <button id="btn-start-audio" type="button" class="btn-primary btn-lg"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Activar Pantalla y Audio</span></button>
           <button id="btn-tv-fullscreen" type="button" class="btn-outline fs-btn"><svg class="ic" aria-hidden="true"><use href="#i-fullscreen"/></svg><span>Pantalla completa</span></button>
-          <button id="btn-tv-share" type="button" class="btn-outline fs-btn"><svg class="ic" aria-hidden="true"><use href="#i-tv"/></svg><span>Compartir con teleprompter</span></button>
         </div>
       </div>
 
@@ -286,6 +284,7 @@
       </ul>
 
       <p class="conn-section-label">Mantenimiento</p>
+      <button type="button" id="btn-reload-here" class="btn-outline btn-block" style="margin-bottom:10px;"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span>Actualizar solo este dispositivo</span></button>
       <button type="button" id="btn-reload-all" class="btn-outline btn-block"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span>Actualizar todos los dispositivos</span></button>
       <p id="reload-all-msg" class="conn-note hidden"></p>
     </details>
@@ -338,7 +337,6 @@
       <!-- Espejo del video de la TV: sin sonido y sin controles -->
       <div id="tp-player"></div>
       <video id="tp-local-video" class="hidden" muted playsinline disablepictureinpicture tabindex="-1"></video>
-      <video id="tp-rtc-video" class="hidden" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>
       <div id="tp-toast" class="hidden" role="status"></div>
       <div id="tp-mirror-shield" aria-hidden="true"></div>
       <button type="button" id="tp-mirror-float" class="btn-danger"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg><span>Desactivar espejo</span></button>
@@ -351,11 +349,6 @@
         <div class="tv-idle-actions">
           <button id="btn-tp-start-audio" type="button" class="btn-primary btn-lg"><svg class="ic" aria-hidden="true"><use href="#i-fullscreen"/></svg><span>Activar espejo en pantalla completa</span></button>
           <button id="btn-tp-fullscreen" type="button" class="btn-outline fs-btn"><svg class="ic" aria-hidden="true"><use href="#i-fullscreen"/></svg><span>Pantalla completa</span></button>
-        </div>
-        <div class="tp-source" role="group" aria-label="Fuente del espejo">
-          <span class="tp-source-label">Fuente del espejo</span>
-          <button type="button" id="tp-src-yt" class="tp-src-btn">YouTube</button>
-          <button type="button" id="tp-src-rtc" class="tp-src-btn">Red local en vivo</button>
         </div>
         <p id="tp-fs-hint" class="tv-invite-text hidden" style="font-size:clamp(0.85rem,1.1vw,1.2rem);margin-top:14px;"></p>
       </div>
@@ -428,7 +421,6 @@
   <script src="js/config.js"></script>
   <script src="js/tv.js"></script>
   <script src="js/teleprompter.js"></script>
-  <script src="js/espejo.js"></script>
   <script src="js/tablet.js"></script>
   <script src="js/admin.js"></script>
   <script>

@@ -12,9 +12,6 @@ let tpMirrorKey = null;
 const TP_MIRROR_KEY = "karaoke_tp_mirror_v1";
 let tpMirrorEnabled = (() => { try { return localStorage.getItem(TP_MIRROR_KEY) === "1"; } catch (e) { return false; } })();
 let tpFloatTimer = null;
-const TP_SRC_KEY = "karaoke_tp_src_v1";
-let tpSource = (() => { try { return localStorage.getItem(TP_SRC_KEY) === "rtc" ? "rtc" : "yt"; } catch (e) { return "yt"; } })();
-let tpRtcFailedFor = null; // canción para la que el espejo en vivo no conectó (se usa YouTube)
 let tpToastTimer = null;
 
 function tpToast(text) {
@@ -26,16 +23,6 @@ function tpToast(text) {
   tpToastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
 }
 
-function setTpSource(src) {
-  tpSource = src === "rtc" ? "rtc" : "yt";
-  try { localStorage.setItem(TP_SRC_KEY, tpSource); } catch (e) {}
-  tpRtcFailedFor = null;
-  document.getElementById("tp-src-yt")?.classList.toggle("active", tpSource === "yt");
-  document.getElementById("tp-src-rtc")?.classList.toggle("active", tpSource === "rtc");
-  if (typeof window.rtcViewStop === "function") window.rtcViewStop();
-  tpMirrorKey = null;
-  renderTpMirror();
-}
 let tpProgTs = null;
 let tpProgRecvAt = 0;
 let tpLastSeekAt = 0; // evita saltos en cadena mientras YouTube recarga el buffer
@@ -86,7 +73,6 @@ function ensureTpYt() {
 
 function stopTpMirror() {
   tpMirrorKey = null;
-  if (typeof window.rtcViewStop === "function") window.rtcViewStop();
   const tt = document.getElementById("tp-toast");
   if (tt) { delete tt.dataset.okShown; tt.classList.add("hidden"); }
   try { if (tpYtReady) tpYt.stopVideo(); } catch (e) {}
@@ -134,30 +120,6 @@ function syncTpMirror(cur, prog) {
   if (!cur.videoId) return;
   v?.classList.add("hidden");
 
-  // Fuente "Red local en vivo": recibe la pantalla de la TV por WebRTC (sin descargar el video otra vez)
-  if (tpSource === "rtc" && typeof window.rtcViewStart === "function" && tpRtcFailedFor !== `yt:${cur.videoId}`) {
-    iframe?.classList.add("hidden");
-    try { if (tpYtReady) tpYt.stopVideo(); } catch (e) {}
-    const st = window.rtcViewState();
-    if (st === "failed") {
-      tpRtcFailedFor = `yt:${cur.videoId}`;
-      window.rtcViewResetFailure();
-      tpToast("Sin señal en vivo de la TV: usando YouTube");
-      tpMirrorKey = null;
-      setTimeout(renderTpMirror, 0);
-      return;
-    }
-    if (tpMirrorKey !== "rtc") {
-      tpMirrorKey = "rtc";
-      window.rtcViewStart();
-      tpToast("Conectando con la TV…");
-    } else if (st === "connected" && !document.getElementById("tp-toast")?.dataset.okShown) {
-      const t = document.getElementById("tp-toast");
-      if (t) t.dataset.okShown = "1";
-      tpToast("Espejo en vivo conectado");
-    }
-    return;
-  }
   iframe?.classList.remove("hidden");
   ensureTpYt();
   if (!tpYtReady) return;
@@ -355,18 +317,6 @@ function initTeleprompter() {
       tpFloatTimer = setTimeout(() => floatBtn.classList.remove("show"), 4000);
     });
   }
-  const srcYt = document.getElementById("tp-src-yt");
-  const srcRtc = document.getElementById("tp-src-rtc");
-  if (srcYt && !srcYt.dataset.bound) {
-    srcYt.dataset.bound = "true";
-    srcYt.addEventListener("click", () => setTpSource("yt"));
-  }
-  if (srcRtc && !srcRtc.dataset.bound) {
-    srcRtc.dataset.bound = "true";
-    srcRtc.addEventListener("click", () => setTpSource("rtc"));
-  }
-  srcYt?.classList.toggle("active", tpSource === "yt");
-  srcRtc?.classList.toggle("active", tpSource === "rtc");
   updateTpToggleUI();
 
   if (tpInitialized) {

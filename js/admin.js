@@ -124,6 +124,22 @@ function initAdminConnection() {
     btnLan.dataset.bound = "true";
     btnLan.addEventListener("click", () => applyManualMode("lan"));
   }
+  const btnHere = document.getElementById("btn-reload-here");
+  if (btnHere && !btnHere.dataset.bound) {
+    btnHere.dataset.bound = "true";
+    btnHere.addEventListener("click", async () => {
+      btnHere.disabled = true;
+      try {
+        // Borra la caché guardada y el service worker para traer la versión más nueva
+        if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k))); }
+        if (navigator.serviceWorker) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      } catch (e) {}
+      location.reload();
+    });
+  }
   const btnReload = document.getElementById("btn-reload-all");
   if (btnReload && !btnReload.dataset.bound) {
     btnReload.dataset.bound = "true";

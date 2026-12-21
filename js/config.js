@@ -1021,6 +1021,23 @@ KaraokeSync.start();
   }
 })();
 
+// App instalada (celular/tablet): al abrirla cada dispositivo entra a su vista
+//  - celular → Admin, tablet → Tablet. Se puede forzar con localStorage "karaoke_default_view" (admin|guest|tv|teleprompter)
+//  - solo una vez por apertura, para que el botón "Inicio" siga funcionando
+(function launchDefaultView() {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("modo") || q.get("lan")) return;
+    const standalone = (window.matchMedia && (matchMedia("(display-mode: standalone)").matches ||
+      matchMedia("(display-mode: fullscreen)").matches)) || window.navigator.standalone === true;
+    if (!standalone || sessionStorage.getItem("karaoke_launch_done")) return;
+    sessionStorage.setItem("karaoke_launch_done", "1");
+    let view = localStorage.getItem("karaoke_default_view");
+    if (!view) view = Math.min(screen.width, screen.height) < 600 ? "admin" : "guest";
+    if (view && view !== "guest") window.location.replace(`${window.location.pathname}?modo=${view}`);
+  } catch (e) {}
+})();
+
 const urlParams = new URLSearchParams(window.location.search);
 let APP_MODE = urlParams.get("modo") || "guest";
 
