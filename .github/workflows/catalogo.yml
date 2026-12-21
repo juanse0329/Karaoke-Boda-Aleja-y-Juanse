@@ -3,9 +3,7 @@
 name: Armar catalogo de karaoke
 
 on:
-  workflow_dispatch:          # botón "Run workflow" en la pestaña Actions
-  schedule:
-    - cron: "0 9 * * 1"       # cada lunes, 4 a. m. en Colombia (después del reinicio de cuota)
+  workflow_dispatch:          # solo manual: botón "Run workflow" en la pestaña Actions
 
 permissions:
   contents: write
