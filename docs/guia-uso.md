@@ -53,6 +53,19 @@ La contraseña se pide cada vez que se abre la app de nuevo.
 
 Las canciones detenidas, saltadas o canceladas quedan en el historial y se pueden recuperar.
 
+### Control desde el reloj
+
+El botón **Control desde el reloj** hace que el admin aparezca como un reproductor de música en el celular. Así, el reloj (o los controles de música del celular) puede manejar el karaoke sin abrir la app:
+
+| Pantalla de la TV | El reloj muestra | ▶ / ⏸ | Siguiente | Anterior |
+|---|---|---|---|---|
+| Espera | Cuántos hay en cola | Lanza la primera de la cola | Lanza la primera de la cola | Canción anterior |
+| Llamando | 🎤 Llamando: nombre · canción | Lanza su canción | Salta y llama al siguiente | Canción anterior |
+| Cantando | Canción · quién canta · quién sigue | Pausa o reanuda | Aplauso y siguiente turno | Canción anterior |
+| Aplausos | 👏 Aplausos para nombre | — | — | Canción anterior |
+
+Para que funcione: Chrome en Android, tocar el botón una vez al abrir el admin y no cerrar la app (puede quedar en segundo plano). Si el celular cierra Chrome para ahorrar batería, quita el ahorro de batería para Chrome. Los botones de volumen del reloj cambian el volumen del celular, no el de la TV.
+
 ### Conexión
 
 - **Nube / LAN:** cambia el modo en todos los dispositivos que estén conectados.

@@ -171,7 +171,17 @@ function ensureTvPlayer(onReadyCallback) {
   });
 }
 
+// Publica en qué pantalla está la TV (idle, next, player, congrats) para que el admin
+// (y el control desde el reloj) sepan si están llamando a alguien o si ya está sonando
+let lastPublishedTvScreen = "";
+function publishTvScreen(screen) {
+  if (!screen || screen === lastPublishedTvScreen) return;
+  lastPublishedTvScreen = screen;
+  try { KaraokeSync.setSetting("tvScreen", screen); } catch (e) {}
+}
+
 function showTvScreen(screen) {
+  publishTvScreen(screen);
   const viewTv = document.getElementById("view-tv");
   document.getElementById("tv-idle")?.classList.add("hidden");
   document.getElementById("tv-congrats")?.classList.add("hidden");

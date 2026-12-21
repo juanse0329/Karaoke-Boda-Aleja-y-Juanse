@@ -257,6 +257,10 @@
         <span id="admin-volume-val">100%</span>
       </div>
 
+      <button type="button" id="btn-reloj" class="btn-outline btn-block" style="margin-top:12px;" onclick="toggleWatchControl()">
+        <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Control desde el reloj: OFF</span>
+      </button>
+
       <button type="button" class="btn-danger btn-block" style="margin-top:12px;" onclick="cancelCurrentAndIdle()">
         <svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg><span>Cancelar canción e ir a pantalla de espera</span>
       </button>
@@ -428,6 +432,7 @@
   <script src="js/teleprompter.js"></script>
   <script src="js/tablet.js"></script>
   <script src="js/admin.js"></script>
+  <script src="js/reloj.js"></script>
   <script>
     // Lógica compartida: Pantalla completa (TV, Tablet y Teleprompter) + WakeLock/NoSleep + contraseña Admin
     (function () {

@@ -661,7 +661,8 @@ const KaraokeSync = (function () {
       "karaoke/settings/autoStart",
       "karaoke/settings/waitAudio",
       "karaoke/settings/applauseAudio",
-      "karaoke/settings/audioVolume"
+      "karaoke/settings/audioVolume",
+      "karaoke/settings/tvScreen"
     ];
     paths.forEach((p) => {
       const isCmdPath = p === "karaoke/command" || p === "karaoke/audioCommand";
