@@ -1,0 +1,31 @@
+# Arma catalogo-youtube.json solo. Necesita el secreto YT_API_KEY en
+# Settings > Secrets and variables > Actions del repositorio.
+name: Armar catalogo de karaoke
+
+on:
+  workflow_dispatch:          # botón "Run workflow" en la pestaña Actions
+  schedule:
+    - cron: "0 9 * * 1"       # cada lunes, 4 a. m. en Colombia (después del reinicio de cuota)
+
+permissions:
+  contents: write
+
+jobs:
+  catalogo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Armar catalogo
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: node tools/armar-catalogo.mjs
+      - name: Guardar cambios
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add catalogo-youtube.json tools/canales-descubiertos.json
+          git diff --cached --quiet || git commit -m "Catalogo de karaoke actualizado"
+          git push

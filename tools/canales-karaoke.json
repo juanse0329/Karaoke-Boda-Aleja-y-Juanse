@@ -1,6 +1,27 @@
 {
-  "_nota": "Agrega canales con su @ (sale en la URL: youtube.com/@NombreDelCanal) o listas con playlistId (lo que va después de list= en la URL). max = cuántos videos tomar como máximo de esa fuente.",
+  "_nota": "fuentes: canales fijos (handle = el @ de la URL, channelId, o playlistId = lo que va después de list= en la URL). max = cuántos videos tomar como máximo. descubrir: el script busca solo canales de karaoke en español con estas frases (1 búsqueda de las 100 diarias por frase) y toma los más grandes.",
   "fuentes": [
-    { "handle": "@singkingkaraoke", "max": 2000 }
-  ]
+    { "channelId": "UCmV_ZCnAAj5DbkUqpBC_CDg", "nombre": "KaraokeMedia", "max": 3000 },
+    { "handle": "@singkingkaraoke", "max": 1500 }
+  ],
+  "descubrir": {
+    "activo": true,
+    "region": "CO",
+    "busquedas": [
+      "karaoke en español",
+      "karaoke con letra español",
+      "karaoke latino",
+      "karaoke salsa",
+      "karaoke vallenato",
+      "karaoke reggaeton",
+      "karaoke rancheras",
+      "karaoke baladas romanticas",
+      "karaoke merengue bachata",
+      "karaoke rock en español"
+    ],
+    "minSuscriptores": 20000,
+    "minVideos": 80,
+    "maxCanales": 12,
+    "maxPorCanal": 600
+  }
 }
