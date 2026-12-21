@@ -260,20 +260,40 @@
 
   let avisoActualizacion = null;
 
-  async function revisarActualizacion() {
-    const r = await api.actualizacion();
-    if (r && r.nueva) {
+  function notaVersion(texto, clase) {
+    const n = $("#p-version-nota");
+    n.textContent = texto;
+    n.className = clase || "";
+  }
+
+  // Al abrir se revisa en silencio; con el botón (manual) siempre se muestra el resultado
+  async function revisarActualizacion(manual) {
+    const boton = $("#p-buscar");
+    if (boton.disabled && manual) return;
+    if (manual) { boton.disabled = true; notaVersion("Buscando…"); }
+    let r = null;
+    try { r = await api.actualizacion(); } catch (err) { /* se trata como sin conexión */ }
+    if (manual) boton.disabled = false;
+    if (!r || !r.ok) {
+      if (manual) notaVersion("No se pudo buscar. Revisa el internet.", "mal");
+      return;
+    }
+    if (r.nueva) {
       avisoActualizacion = {
         texto: `Hay una versión nueva del lanzador (${r.version}). Tienes la ${r.actual}.`,
         boton: { texto: "Descargar", accion: () => api.abrir_enlace(r.url) },
       };
+      notaVersion(`Disponible: ${r.version}`, "ok");
       refrescar();
+    } else {
+      avisoActualizacion = null;
+      if (manual) { notaVersion("Tienes la más reciente", "ok"); refrescar(); }
     }
   }
 
   async function abrirPanel(primeraVez) {
     $("#p-evento").textContent = CFG.evento || "";
-    $("#p-version").textContent = "v" + (window.__version || "");
+    $("#p-version").textContent = "Versión " + (window.__version || "");
     ultimoIp = "";
     mostrar("v-panel");
     if (primeraVez && CFG.arrancar_servidores_al_abrir) {
@@ -287,6 +307,7 @@
     $("#a-evento").addEventListener("keydown", (e) => { if (e.key === "Enter") siguiente(); });
     $$("[data-elegir]").forEach((b) => (b.onclick = () => elegir(b.dataset.elegir)));
     $("#p-config").onclick = abrirConfig;
+    $("#p-buscar").onclick = () => revisarActualizacion(true);
     $("#c-cancelar").onclick = () => abrirPanel(false);
     $("#c-guardar").onclick = guardarConfig;
     $("#c-datos").onclick = () => api.abrir_datos();
@@ -312,7 +333,7 @@
     CFG = info.config;
     if (!CFG.configurado) abrirAsistente();
     else abrirPanel(true);
-    setTimeout(revisarActualizacion, 2500);
+    setTimeout(() => revisarActualizacion(false), 2500);
   }
 
   if (window.pywebview && window.pywebview.api) arrancar();

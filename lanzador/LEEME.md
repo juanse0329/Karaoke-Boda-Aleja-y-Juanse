@@ -8,7 +8,8 @@ Programa `.exe` que reemplaza los `.bat` y scripts de `D:\KaraokeBoda`:
 - **IP automática:** si el PC cambia de red, Caddy se vuelve a armar con la IP nueva.
 - **Códigos QR** para abrir la tablet (invitados) y el celular (admin) sin escribir la IP.
 - **Iniciar karaoke:** abre la vista de TV en Chrome (o Edge) en modo kiosco.
-- **Actualizaciones:** avisa cuando hay un instalador nuevo en los Releases del repo.
+- **Actualizaciones:** arriba se ve la versión instalada, con un botón para buscar una nueva.
+  Además, avisa solo al abrir si hay un instalador nuevo en los Releases del repo.
 
 La configuración y el estado de la cola se guardan en `%LOCALAPPDATA%\KaraokeAJ`,
 así que no se pierden al actualizar.

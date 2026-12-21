@@ -340,7 +340,8 @@ def url_vista(cfg, ip, vista):
 def qr_svg(texto):
     import segno
 
-    return segno.make(texto, error="m").svg_inline(scale=5, border=2, dark="#383B33", light="#FFFFFF")
+    # omitsize deja el viewBox: así el código se ajusta al recuadro y no se corta en modo ventana
+    return segno.make(texto, error="m").svg_inline(omitsize=True, border=2, dark="#383B33", light="#FFFFFF")
 
 
 # ---------------------------------------------------------------- Chrome / Edge

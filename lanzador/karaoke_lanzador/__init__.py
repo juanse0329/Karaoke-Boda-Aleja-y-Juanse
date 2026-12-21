@@ -1,3 +1,3 @@
 """Lanzador del Karaoke para Windows."""
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
