@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Karaoke · Lanzador</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="fondo" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- Cargando -->
+  <section id="v-cargando" class="vista activa">
+    <p class="muted centro">Abriendo el lanzador…</p>
+  </section>
+
+  <!-- ============ Asistente de primera vez ============ -->
+  <section id="v-asistente" class="vista">
+    <div class="asistente vidrio">
+      <header class="asis-cabeza">
+        <h1 class="script">Karaoke</h1>
+        <p class="sub">Configuración inicial</p>
+        <ol class="pasos" id="pasos">
+          <li class="on">Evento</li><li>Canciones</li><li>Red</li>
+        </ol>
+      </header>
+
+      <div class="paso on" data-paso="1">
+        <h2>¿Cómo se llama el evento?</h2>
+        <p class="muted">Sale en el lanzador para saber qué está corriendo. Lo puedes cambiar cuando quieras.</p>
+        <label class="campo">
+          <span>Nombre del evento</span>
+          <input id="a-evento" type="text" maxlength="60" placeholder="Boda de Aleja y Juanse">
+        </label>
+      </div>
+
+      <div class="paso" data-paso="2">
+        <h2>¿Dónde están los videos de karaoke?</h2>
+        <p class="muted">Elige la carpeta con los videos (.mp4, .webm, .mkv…). Si el nombre es
+          <em>Canción - Artista.mp4</em>, la app los muestra separados.</p>
+        <div class="carpeta">
+          <div class="carpeta-ruta" id="a-videos-ruta">Sin elegir</div>
+          <button class="btn" data-elegir="videos">Elegir carpeta</button>
+        </div>
+        <p class="nota" id="a-videos-info"></p>
+        <div class="carpeta">
+          <div class="carpeta-ruta" id="a-thumbs-ruta">Sin miniaturas (opcional)</div>
+          <button class="btn" data-elegir="thumbs">Miniaturas</button>
+        </div>
+        <p class="nota muted">Las miniaturas son imágenes .jpg con el mismo nombre del video. Si no hay, la app funciona igual.</p>
+      </div>
+
+      <div class="paso" data-paso="3">
+        <h2>Red del evento</h2>
+        <p class="muted">La tablet y el celular se conectan a este PC por el wifi. Normalmente no hay que tocar nada aquí.</p>
+        <label class="campo">
+          <span>IP de este PC</span>
+          <select id="a-ip"></select>
+        </label>
+        <label class="campo corto">
+          <span>Puerto</span>
+          <input id="a-puerto" type="number" min="1" max="65535" value="8443">
+        </label>
+        <div class="consejo">
+          La primera vez, Windows puede preguntar si permite el acceso a la red y si confía en un
+          certificado local. Responde <strong>Sí / Permitir</strong> a ambos.
+        </div>
+      </div>
+
+      <footer class="asis-pie">
+        <button class="btn ghost" id="a-atras">Atrás</button>
+        <button class="btn primario" id="a-sig">Siguiente</button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- ============ Panel ============ -->
+  <section id="v-panel" class="vista">
+    <header class="cabeza">
+      <div>
+        <h1 class="script">Karaoke</h1>
+        <p class="evento" id="p-evento"></p>
+      </div>
+      <div class="cabeza-der">
+        <span class="version" id="p-version"></span>
+        <button class="btn icono" id="p-config" title="Configuración" aria-label="Configuración">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="p-banner" class="banner oculto" role="status"></div>
+
+    <main class="rejilla">
+      <section class="vidrio tarjeta">
+        <div class="tarjeta-cabeza">
+          <h2>Estado</h2>
+          <span class="pildora" id="p-general">Apagado</span>
+        </div>
+        <ul class="estado" id="p-estado">
+          <li data-k="servidor"><i></i><div><b>Servidor del karaoke</b><small>—</small></div></li>
+          <li data-k="https"><i></i><div><b>Conexión segura (Caddy)</b><small>—</small></div></li>
+          <li data-k="ip"><i></i><div><b>Red</b><small>—</small></div></li>
+          <li data-k="internet"><i></i><div><b>Internet</b><small>—</small></div></li>
+          <li data-k="canciones"><i></i><div><b>Canciones locales</b><small>—</small></div></li>
+          <li data-k="dispositivos"><i></i><div><b>Dispositivos conectados</b><small>—</small></div></li>
+        </ul>
+        <div class="fila-botones">
+          <button class="btn" id="p-encender">Encender servidores</button>
+          <button class="btn ghost" id="p-reiniciar">Reiniciar</button>
+        </div>
+      </section>
+
+      <section class="vidrio tarjeta">
+        <div class="tarjeta-cabeza">
+          <h2>Conecta los dispositivos</h2>
+          <span class="muted pequeno" id="p-ip"></span>
+        </div>
+        <p class="muted pequeno">Escanea con la cámara, en el mismo wifi de este PC.</p>
+        <div class="qrs">
+          <figure class="qr"><div class="qr-img" id="qr-guest"></div>
+            <figcaption><b>Tablet</b><span>Vista de invitados</span></figcaption></figure>
+          <figure class="qr"><div class="qr-img" id="qr-admin"></div>
+            <figcaption><b>Celular</b><span>Administrador</span></figcaption></figure>
+        </div>
+        <details class="ayuda">
+          <summary>¿Un dispositivo no se conecta?</summary>
+          <p>Escanea este código primero, toca <em>Configuración avanzada → Continuar</em> en el aviso
+            de seguridad y vuelve a escanear el de su vista.</p>
+          <figure class="qr chico"><div class="qr-img" id="qr-cert"></div></figure>
+        </details>
+      </section>
+    </main>
+
+    <footer class="accion">
+      <button class="btn primario grande" id="p-iniciar">
+        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        Iniciar karaoke
+      </button>
+      <button class="btn" id="p-tele">Abrir teleprompter</button>
+      <p class="muted pequeno">La TV se abre en pantalla completa. Para salir: <kbd>Alt</kbd> + <kbd>F4</kbd>.</p>
+    </footer>
+  </section>
+
+  <!-- ============ Configuración ============ -->
+  <section id="v-config" class="vista">
+    <div class="asistente vidrio ancho">
+      <header class="asis-cabeza izq">
+        <h2>Configuración</h2>
+        <p class="muted">Se guarda en este PC y no se pierde al actualizar el programa.</p>
+      </header>
+      <div class="form">
+        <label class="campo"><span>Nombre del evento</span><input id="c-evento" maxlength="60"></label>
+        <div class="campo"><span>Carpeta de videos</span>
+          <div class="carpeta"><div class="carpeta-ruta" id="c-videos-ruta"></div>
+            <button class="btn" data-elegir="c-videos">Cambiar</button></div>
+          <small class="nota" id="c-videos-info"></small></div>
+        <div class="campo"><span>Carpeta de miniaturas</span>
+          <div class="carpeta"><div class="carpeta-ruta" id="c-thumbs-ruta"></div>
+            <button class="btn" data-elegir="c-thumbs">Cambiar</button>
+            <button class="btn ghost" id="c-thumbs-quitar">Quitar</button></div></div>
+        <div class="dos">
+          <label class="campo"><span>IP de este PC</span><select id="c-ip"></select></label>
+          <label class="campo"><span>Puerto</span><input id="c-puerto" type="number" min="1" max="65535"></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="c-auto"> Encender los servidores al abrir el lanzador</label>
+        <label class="chk"><input type="checkbox" id="c-kiosco"> Abrir la TV en modo kiosco (pantalla completa total)</label>
+        <details class="ayuda">
+          <summary>Avanzado</summary>
+          <label class="campo"><span>Dirección de la web</span><input id="c-web"></label>
+          <label class="campo corto"><span>Puerto interno</span><input id="c-plocal" type="number" min="1" max="65535"></label>
+          <button class="btn ghost" id="c-datos">Abrir carpeta de datos</button>
+        </details>
+      </div>
+      <footer class="asis-pie">
+        <button class="btn ghost" id="c-cancelar">Cancelar</button>
+        <button class="btn primario" id="c-guardar">Guardar</button>
+      </footer>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+bin/
+build/
+dist/
+salida/
+caddy-dl/
+prueba.Caddyfile
+__pycache__/
