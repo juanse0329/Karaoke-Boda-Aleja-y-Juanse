@@ -1837,7 +1837,15 @@ img[src*="Ilustraciones/Haru Dos"] { background-size: 72% 12%; background-positi
 .header-haru { margin-left: auto; flex: none; }
 
 .no-results { text-align: center; padding: 14px 0 6px; }
-.no-results img { display: block; width: min(250px, 62%); height: auto; margin: 0 auto 12px; }
+.no-results img { display: block; width: min(190px, 50%); height: auto; margin: 0 auto 10px; }
+/* Acostada: la sombra queda metida bajo el cuerpo, con un contacto más oscuro, para que no parezca flotar */
+img[src*="Ilustraciones/Haru Tapandose"] {
+  background-image:
+    radial-gradient(ellipse at center, rgba(56, 59, 51, 0.5) 0%, rgba(56, 59, 51, 0.34) 55%, rgba(56, 59, 51, 0) 72%),
+    radial-gradient(ellipse at center, rgba(56, 59, 51, 0.3) 0%, rgba(56, 59, 51, 0.16) 50%, rgba(56, 59, 51, 0) 72%);
+  background-size: 92% 17%, 100% 27%;
+  background-position: 45% 95%, 50% 100%;
+}
 
 /* Celular: el trío cabe en el ancho y el título del Admin queda en una línea */
 @media (max-width: 640px) {

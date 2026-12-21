@@ -320,7 +320,7 @@ function switchGuestTab(tab) {
 
 let currentSearchResults = [];
 
-// Mensaje de búsqueda sin resultados, con Haru tapándose los ojos
+// Mensaje de búsqueda sin resultados o con error de conexión, con Haru tapándose los ojos
 function noResultsHtml(message) {
   return `<div class="no-results"><img src="Ilustraciones/Haru Tapandose.webp" alt=""><p class="guest-text-large">${message}</p></div>`;
 }
@@ -581,7 +581,7 @@ async function searchYouTube() {
     } else if (resultsDiv) {
       resultsDiv.innerHTML = catalog.length
         ? noResultsHtml(`No hay coincidencias locales para "${escapeHtml(q)}".`)
-        : "<p class='guest-text-large'>Sin conexión a internet y sin catálogo local disponible.</p>";
+        : noResultsHtml("Sin conexión a internet y sin catálogo local disponible.");
     }
     return;
   }
@@ -627,7 +627,7 @@ async function searchOnYoutube(q) {
         return;
       }
       if (resultsDiv) {
-        resultsDiv.innerHTML = "<p class='guest-text-large' style='color:#6E5648;'>Error buscando en YouTube (conexión o límite diario de búsquedas). Prueba con otro nombre.</p>";
+        resultsDiv.innerHTML = noResultsHtml("Error buscando en YouTube (conexión o límite diario de búsquedas). Prueba con otro nombre.");
       }
       return;
     }
