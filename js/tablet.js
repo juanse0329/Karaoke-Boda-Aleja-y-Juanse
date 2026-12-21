@@ -295,7 +295,18 @@ function resetInactivityTimer() {
 
 // Estado "reposo" del buscador: bloque centrado. Al buscar sube y deja espacio a los resultados.
 function setSearchIdle(idle) {
-  document.getElementById("guest-tab-search")?.classList.toggle("search-idle", Boolean(idle));
+  document.getElementById("guest-main-block")?.classList.toggle("search-idle", Boolean(idle));
+}
+
+// El bloque (aviso, pestañas y buscador) va centrado solo si no hay nada más que mostrar
+function refreshSearchIdle() {
+  const searchTab = !document.getElementById("guest-tab-search")?.classList.contains("hidden");
+  const input = document.getElementById("search-input");
+  const results = document.getElementById("search-results");
+  const hidden = (id) => document.getElementById(id)?.classList.contains("hidden") !== false;
+  const idle = searchTab && !(input && input.value.trim()) && !(results && results.children.length) &&
+    hidden("confirm-card") && hidden("added-card");
+  setSearchIdle(idle);
 }
 
 function switchGuestTab(tab) {
@@ -303,6 +314,7 @@ function switchGuestTab(tab) {
   document.getElementById("tab-queue-btn")?.classList.toggle("active", tab === "queue");
   document.getElementById("guest-tab-search")?.classList.toggle("hidden", tab !== "search");
   document.getElementById("guest-tab-queue")?.classList.toggle("hidden", tab !== "queue");
+  refreshSearchIdle();
 }
 
 let currentSearchResults = [];

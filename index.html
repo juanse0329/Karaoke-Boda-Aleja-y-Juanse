@@ -57,6 +57,7 @@
     <div id="tv-player-container">
       <div id="tv-player"></div>
       <video id="tv-local-video" class="hidden" playsinline controls></video>
+      <div id="tv-fs-restore" class="hidden" role="status">Toca la pantalla para volver a pantalla completa</div>
       <div id="tv-watermark" class="hidden">A &amp; J</div>
 
       <!-- Pantalla de espera TV -->
@@ -152,6 +153,7 @@
           <button type="button" class="btn-primary btn-lg-guest" onclick="tabletStartCurrentSong()"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Iniciar canción en TV</span></button>
         </div>
 
+        <div id="guest-main-block" class="search-idle">
         <p id="tablet-mode-badge" style="font-size:0.85rem; opacity:0.8; margin-bottom:8px;">LAN + YouTube activos</p>
 
         <div class="tabs">
@@ -159,7 +161,7 @@
           <button type="button" class="tab-btn" id="tab-queue-btn" onclick="switchGuestTab('queue')">Ver lista (<span id="guest-queue-count">0</span>)</button>
         </div>
 
-        <div id="guest-tab-search" class="search-idle">
+        <div id="guest-tab-search">
           <div id="guest-search-panel" class="card">
             <div class="search-bar">
               <div class="search-field"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="text" id="search-input" placeholder="Artista o canción"></div>
@@ -199,6 +201,7 @@
             <h3 class="card-label">Lista de reproducción</h3>
             <div id="guest-queue-list"></div>
           </div>
+        </div>
         </div>
       </div>
     </div>

@@ -24,7 +24,35 @@ function updateTvShareUI() {
     : `${icon("tv")}<span>Compartir con teleprompter</span>`;
 }
 
+// Al elegir qué compartir, Chrome saca la página de pantalla completa: se vuelve a entrar
+function tvRestoreFullscreen() {
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  if (isFs()) return;
+  if (typeof window.enterFullscreen === "function") window.enterFullscreen();
+  setTimeout(() => {
+    if (isFs()) return;
+    // El navegador exige un gesto del usuario: el siguiente toque o tecla vuelve a pantalla completa
+    const pill = document.getElementById("tv-fs-restore");
+    pill?.classList.remove("hidden");
+    const once = () => {
+      ["click", "touchstart", "keydown"].forEach((ev) => document.removeEventListener(ev, once, true));
+      pill?.classList.add("hidden");
+      if (typeof window.enterFullscreen === "function") window.enterFullscreen();
+    };
+    ["click", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, once, true));
+  }, 700);
+}
+
 async function rtcTvStartShare() {
+  const wasFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  try {
+    return await rtcTvStartShareInner();
+  } finally {
+    if (wasFs) tvRestoreFullscreen();
+  }
+}
+
+async function rtcTvStartShareInner() {
   if (rtcTvStream) return true;
   let stream = window.__rtcTestStream || null; // gancho para pruebas automáticas
   if (!stream) {
