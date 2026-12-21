@@ -413,13 +413,25 @@ const KaraokeSync = (function () {
       !document.getElementById("view-tv")?.classList.contains("hidden");
   }
 
-  function doReload() {
+  // Vuelve a bajar los archivos de la app saltándose la caché del navegador
+  // (recargar la página no basta: el navegador puede reutilizar estilos viejos)
+  async function refreshAppFiles() {
+    const files = [...document.querySelectorAll('link[rel="stylesheet"], script[src]')]
+      .map((el) => el.href || el.src)
+      .filter((u) => u.startsWith(location.origin));
+    files.push(location.href.split("#")[0]);
+    const all = Promise.all(files.map((u) => fetch(u, { cache: "reload" }).catch(() => {})));
+    await Promise.race([all, new Promise((r) => setTimeout(r, 6000))]);
+  }
+
+  async function doReload() {
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then((r) => { if (r) r.update(); }).catch(() => {});
       }
     } catch (e) {}
-    setTimeout(() => location.reload(), 150);
+    await refreshAppFiles();
+    location.reload();
   }
 
   function requestAppReload() {
@@ -995,6 +1007,7 @@ const KaraokeSync = (function () {
     sendAudioCommand,
     setProgress,
     reloadAll,
+    refreshAppFiles,
     sendRtc,
     setSetting,
     sendCommand,

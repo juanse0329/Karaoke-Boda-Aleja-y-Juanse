@@ -1,4 +1,4 @@
-const CACHE_NAME = "karaoke-aj-v20";
+const CACHE_NAME = "karaoke-aj-v21";
 
 // Imágenes y fuente locales: se guardan al instalar para que la pantalla se vea bien aunque falle el internet
 const PRECACHE = [
@@ -27,7 +27,7 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      Promise.all(PRECACHE.map((u) => cache.add(u).catch(() => {})))
+      Promise.all(PRECACHE.map((u) => cache.add(new Request(u, { cache: "reload" })).catch(() => {})))
     )
   );
 });
@@ -39,6 +39,14 @@ self.addEventListener("activate", (event) => {
     ).then(() => self.clients.claim())
   );
 });
+
+// Le quita al archivo el permiso de quedarse 10 minutos en el navegador, para que siempre se vea lo último
+function withoutBrowserCache(res) {
+  if (!res || !res.ok || res.type === "opaque") return res;
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", "no-cache");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
@@ -57,14 +65,15 @@ self.addEventListener("fetch", (event) => {
     url.pathname.endsWith(".json")
   ) {
     event.respondWith(
-      fetch(event.request).then((res) => {
-        // El catálogo se guarda para poder buscar aunque se caiga el internet
-        if (res && res.ok && url.pathname.endsWith(".json")) {
+      // no-cache: siempre pregunta al servidor si hay versión nueva (GitHub Pages deja copias de 10 minutos)
+      fetch(event.request, { cache: "no-cache" }).then((res) => {
+        // Se guarda copia para que la app abra y se pueda buscar aunque se caiga el internet
+        if (res && res.ok) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(event.request, copy)).catch(() => {});
         }
-        return res;
-      }).catch(() => caches.match(event.request))
+        return withoutBrowserCache(res);
+      }).catch(() => caches.match(event.request, { ignoreSearch: true }))
     );
     return;
   }

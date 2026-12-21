@@ -137,6 +137,7 @@ function initAdminConnection() {
           await Promise.all(regs.map((r) => r.unregister()));
         }
       } catch (e) {}
+      await KaraokeSync.refreshAppFiles();
       location.reload();
     });
   }
@@ -154,7 +155,7 @@ function initAdminConnection() {
         msg.classList.remove("hidden");
       }
       btnReload.disabled = false;
-      if (sent) setTimeout(() => location.reload(), 3000);
+      if (sent) setTimeout(async () => { await KaraokeSync.refreshAppFiles(); location.reload(); }, 3000);
     });
   }
   startAdminHealthPolling();
