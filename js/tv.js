@@ -342,6 +342,20 @@ function startTvProgressLoop() {
   }, 1000);
 }
 
+function tryAutoUnlockTv(btnStart) {
+  const showButton = () => { btnStart.style.visibility = ""; };
+  let probe;
+  try {
+    probe = new Audio(typeof buildSilentWavUrl === "function" ? buildSilentWavUrl(1) : "");
+  } catch (e) { showButton(); return; }
+  const played = probe.play();
+  if (!played || typeof played.then !== "function") { showButton(); return; }
+  played.then(() => {
+    probe.pause();
+    if (!tvUnlocked) btnStart.click();
+  }).catch(showButton);
+}
+
 function initTV() {
   initTvParticles();
   ensureTvAudios();
@@ -364,6 +378,11 @@ function initTV() {
         tvPrepareNext(false);
       }
     });
+
+    // En el PC el lanzador .exe abre Chrome con permiso para sonar sin un toque previo.
+    // Se prueba con un audio en silencio: si suena, se activa solo y el botón nunca aparece.
+    btnStart.style.visibility = "hidden";
+    tryAutoUnlockTv(btnStart);
   }
 
   // Los listeners se registran una sola vez, aunque se cambie de vista varias veces
