@@ -493,6 +493,8 @@ class Karaoke:
             "canciones": canciones,
             "carpeta_ok": bool(cfg["carpeta_videos"]) and os.path.isdir(cfg["carpeta_videos"]),
             "dispositivos": salud.get("clients", 0) if ok_local else 0,
+            "lista_dispositivos": ["este PC" if d in (ip, "127.0.0.1") else d
+                                   for d in salud.get("devices", [])] if ok_local else [],
             "error": self.error,
             "aviso": self.aviso,
         }

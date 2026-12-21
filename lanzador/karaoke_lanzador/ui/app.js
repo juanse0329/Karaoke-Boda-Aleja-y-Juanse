@@ -196,7 +196,10 @@
     fila("internet", e.internet ? "ok" : "warn", e.internet ? "Conectado: YouTube y la nube disponibles" : "Sin internet: funciona en modo Solo local");
     fila("canciones", e.canciones ? "ok" : "warn",
       e.canciones ? `${e.canciones} videos` : (e.carpeta_ok ? "La carpeta está vacía" : "Sin carpeta: solo YouTube"));
-    fila("dispositivos", e.dispositivos ? "ok" : "", e.dispositivos ? `${e.dispositivos} conectado${e.dispositivos === 1 ? "" : "s"}` : "Ninguno todavía");
+    const lista = (e.lista_dispositivos || []).join(", ");
+    fila("dispositivos", e.dispositivos ? "ok" : "",
+      e.dispositivos ? `${e.dispositivos} conectado${e.dispositivos === 1 ? "" : "s"}${lista ? " · " + lista : ""}`
+        : "Ninguno en el último minuto (en modo Nube no pasan por este PC)");
 
     const todo = e.servidor && e.https;
     const g = $("#p-general");

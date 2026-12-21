@@ -42,6 +42,11 @@ STATE_LOCK = threading.Lock()
 SSE_CLIENTS = []
 SSE_LOCK = threading.Lock()
 
+# Dispositivos vistos: IP -> última vez que pidieron algo (cualquier petición cuenta)
+VISTOS = {}
+VISTOS_LOCK = threading.Lock()
+VENTANA_ACTIVO = 60  # segundos
+
 
 def _estado_inicial():
     return {
@@ -175,13 +180,40 @@ def broadcast_event(event_name, payload):
         SSE_CLIENTS[:] = alive
 
 
+def marcar_visto(ip):
+    if ip:
+        with VISTOS_LOCK:
+            VISTOS[ip] = time.time()
+
+
+def dispositivos_activos():
+    limite = time.time() - VENTANA_ACTIVO
+    with VISTOS_LOCK:
+        for ip in [ip for ip, t in VISTOS.items() if t < limite]:
+            del VISTOS[ip]
+        return sorted(VISTOS)
+
+
 def clientes_conectados():
-    with SSE_LOCK:
-        return len(SSE_CLIENTS)
+    return len(dispositivos_activos())
 
 
 class KaraokeHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def _ip_cliente(self):
+        """IP real del dispositivo (Caddy la manda en X-Forwarded-For).
+        Las consultas del propio lanzador no cuentan como dispositivo."""
+        if (self.headers.get("User-Agent") or "").startswith("KaraokeAJ/"):
+            return ""
+        reenviada = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        return reenviada or self.client_address[0]
+
+    def parse_request(self):
+        ok = super().parse_request()
+        if ok:
+            marcar_visto(self._ip_cliente())
+        return ok
 
     def _send_cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -317,7 +349,8 @@ class KaraokeHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/health":
-            self._send_json(200, {"ok": True, "service": "karaoke-lan", "clients": clientes_conectados()})
+            activos = dispositivos_activos()
+            self._send_json(200, {"ok": True, "service": "karaoke-lan", "clients": len(activos), "devices": activos})
             return
 
         if path == "/api/state":
@@ -337,6 +370,7 @@ class KaraokeHandler(BaseHTTPRequestHandler):
                 self.connection.settimeout(SSE_WRITE_TIMEOUT)
             except Exception:
                 pass
+            ip = self._ip_cliente()
             with SSE_LOCK:
                 SSE_CLIENTS.append(self.wfile)
             with STATE_LOCK:
@@ -349,6 +383,7 @@ class KaraokeHandler(BaseHTTPRequestHandler):
                     _detener.wait(15)
                     self.wfile.write(b": keepalive\n\n")
                     self.wfile.flush()
+                    marcar_visto(ip)  # sigue conectado aunque no pida nada más
             except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, OSError):
                 pass
             finally:
