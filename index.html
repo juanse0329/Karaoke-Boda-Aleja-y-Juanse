@@ -504,11 +504,19 @@
         );
       }
 
+      // ¿Se abrió como app instalada (desde el ícono) y no como página en Chrome?
+      function isInstalledAppMode() {
+        if (!window.matchMedia) return false;
+        return ["fullscreen", "standalone", "minimal-ui"].some((m) => window.matchMedia(`(display-mode: ${m})`).matches);
+      }
+
       function updateFullscreenButtons() {
         const active = isFullscreenActive();
+        // En la app instalada el botón nunca se muestra: abre en pantalla completa y, si no, el primer toque la activa
+        const hideButtons = active || isInstalledAppMode();
         ["btn-tv-fullscreen", "btn-tablet-fullscreen", "btn-tp-fullscreen"].forEach((id) => {
           const btn = document.getElementById(id);
-          if (btn) btn.classList.toggle("hidden", active);
+          if (btn) btn.classList.toggle("hidden", hideButtons);
         });
         if (active) {
           activarWakeLock();
@@ -540,8 +548,7 @@
 
       // App instalada que por algún motivo abrió en ventana normal: el primer toque la pone en pantalla completa.
       // (Android no deja entrar a pantalla completa sin un toque; por eso no puede ser 100% automático.)
-      const isInstalledApp = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
-      if (isInstalledApp) {
+      if (isInstalledAppMode()) {
         document.addEventListener("pointerdown", function firstTouchFullscreen() {
           document.removeEventListener("pointerdown", firstTouchFullscreen, true);
           if (!isFullscreenActive()) enterFullscreen();
