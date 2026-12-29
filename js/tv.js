@@ -342,8 +342,18 @@ function startTvProgressLoop() {
   }, 1000);
 }
 
+// Celulares y tablets: el audio de la TV siempre se activa a mano, aunque el navegador lo permita
+function isMobileOrTabletDevice() {
+  if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  // iPad moderno se presenta como Mac, pero tiene pantalla táctil
+  return /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+}
+
 function tryAutoUnlockTv(btnStart) {
   const showButton = () => { btnStart.style.visibility = ""; };
+  if (isMobileOrTabletDevice()) { showButton(); return; }
   let probe;
   try {
     probe = new Audio(typeof buildSilentWavUrl === "function" ? buildSilentWavUrl(1) : "");

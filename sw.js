@@ -1,4 +1,4 @@
-const CACHE_NAME = "karaoke-aj-v26";
+const CACHE_NAME = "karaoke-aj-v27";
 
 // Imágenes y fuente locales: se guardan al instalar para que la pantalla se vea bien aunque falle el internet
 const PRECACHE = [
